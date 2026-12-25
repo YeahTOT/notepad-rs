@@ -13,6 +13,7 @@
       'nav.features': '核心功能',
       'nav.download': '下载安装',
       'nav.arch': '技术架构',
+      'nav.sponsor': '赞助支持',
       'hero.eyebrow': '纯 Rust 编写 · GPL-3.0 开源 · Windows / Ubuntu / macOS',
       'hero.title': '为速度而生的跨平台<br />文本与代码编辑器',
       'hero.subtitle':
@@ -109,6 +110,19 @@
       'crate.tools': '哈希、Markdown 与批处理',
       'crate.plugin': 'Lua 5.4 沙箱插件引擎',
       'crate.config': '配置、快捷键与 IPC',
+      'sponsor.kicker': '用爱发电 · 补充算力',
+      'sponsor.title': '觉得好用？赞助一点 Token 吧',
+      'sponsor.desc1':
+        'NotepadRS 遵循 GPL-3.0 协议永久免费开源、无广告、无捆绑。从零用 Rust 复刻并持续打磨性能、三端打包与社区 Issue 修复，背后少不了持续投入的时间与不断燃烧的 AI Token 额度。',
+      'sponsor.desc2':
+        '如果这个轻量快捷的编辑器在日常编码、看大日志或对比文件时帮你省下了时间，欢迎扫描右侧微信收款码随意投喂一点 Token，给作者补充“算力弹药”；当然，点个 GitHub Star、提个 Issue 或 PR 同样是莫大的鼓励！',
+      'sponsor.perk1': '⚡ 补充 AI 模型 Token 额度',
+      'sponsor.perk2': '🛠 加速新功能与 Issue 修复',
+      'sponsor.perk3': '💚 永久免费 · GPL-3.0 开源',
+      'sponsor.note': '自愿赞助，金额随意，每一份心意都会化作更流畅的代码与更快的版本迭代。',
+      'sponsor.qrCaption': '微信扫一扫 · 投喂一点 Token',
+      'sponsor.qrHint': '点击二维码可放大查看',
+      'sponsor.lightboxCaption': '微信扫一扫 · 赞助 NotepadRS 一点 AI Token 额度（感谢支持 ❤️）',
       'footer.copy':
         '基于 GPL-3.0 协议开源，致敬国产优秀开源编辑器 <a href="https://github.com/cxasm/notepad--" target="_blank" rel="noopener noreferrer">cxasm/notepad--</a>。',
       'common.copy': '复制',
@@ -125,6 +139,7 @@
       'nav.features': 'Features',
       'nav.download': 'Download',
       'nav.arch': 'Architecture',
+      'nav.sponsor': 'Sponsor',
       'hero.eyebrow': '100% Rust · GPL-3.0 Open Source · Windows / Ubuntu / macOS',
       'hero.title': 'A Cross-Platform Text & Code<br />Editor Built for Speed',
       'hero.subtitle':
@@ -224,6 +239,19 @@
       'crate.tools': 'Hashes, Markdown & batch ops',
       'crate.plugin': 'Sandboxed Lua 5.4 runtime',
       'crate.config': 'Settings, shortcuts & IPC',
+      'sponsor.kicker': 'Fuel Open Source',
+      'sponsor.title': 'Enjoying NotepadRS? Sponsor Some Tokens',
+      'sponsor.desc1':
+        'NotepadRS is 100% free and open source under GPL-3.0 — no ads, no bloat. Building a pure-Rust cross-platform editor, polishing performance, and resolving community issues takes both time and a steady burn of AI coding tokens.',
+      'sponsor.desc2':
+        'If this fast little editor saves you time on code, massive logs, or file diffs, feel free to scan the WeChat Pay QR code to sponsor a few tokens and keep the momentum going. A GitHub Star, issue report, or PR is equally appreciated!',
+      'sponsor.perk1': '⚡ Fuel AI Coding Tokens',
+      'sponsor.perk2': '🛠 Faster Fixes & Features',
+      'sponsor.perk3': '💚 Free Forever · GPL-3.0',
+      'sponsor.note': 'Completely optional, any amount helps — every bit turns into cleaner code and faster releases.',
+      'sponsor.qrCaption': 'WeChat Pay · Sponsor Some Tokens',
+      'sponsor.qrHint': 'Click QR code to enlarge',
+      'sponsor.lightboxCaption': 'Scan with WeChat Pay · Sponsor AI tokens for NotepadRS (thank you ❤️)',
       'footer.copy':
         'Open-sourced under GPL-3.0, inspired by <a href="https://github.com/cxasm/notepad--" target="_blank" rel="noopener noreferrer">cxasm/notepad--</a>.',
       'common.copy': 'Copy',
@@ -447,7 +475,7 @@
     var themeBtn = document.getElementById('theme-toggle');
     if (themeBtn) {
       themeBtn.addEventListener('click', function () {
-        var cur = document.documentElement.getAttribute('data-theme') || 'dark';
+        var cur = document.documentElement.getAttribute('data-theme') || 'light';
         var next = cur === 'dark' ? 'light' : 'dark';
         document.documentElement.setAttribute('data-theme', next);
         localStorage.setItem('notepadrs-theme', next);
@@ -465,13 +493,16 @@
     var lightbox = document.getElementById('lightbox');
     var lbImg = document.getElementById('lightbox-img');
     var lbCaption = document.getElementById('lightbox-caption');
-    var openLightbox = function () {
+    var showLightbox = function (src, caption) {
       if (!lightbox || !lbImg) return;
-      lbImg.src = SHOTS[state.shot];
-      lbImg.alt = t('shot.' + state.shot + '.caption');
-      if (lbCaption) lbCaption.textContent = t('shot.' + state.shot + '.caption');
+      lbImg.src = src;
+      lbImg.alt = caption;
+      if (lbCaption) lbCaption.textContent = caption;
       lightbox.hidden = false;
       document.body.style.overflow = 'hidden';
+    };
+    var openShotLightbox = function () {
+      showLightbox(SHOTS[state.shot], t('shot.' + state.shot + '.caption'));
     };
     var closeLightbox = function () {
       if (!lightbox) return;
@@ -481,9 +512,15 @@
 
     var stage = document.querySelector('.window-stage');
     var zoomBtn = document.getElementById('shot-zoom-btn');
+    var sponsorQrBtn = document.getElementById('sponsor-qr-btn');
     var closeBtn = document.getElementById('lightbox-close');
-    if (stage) stage.addEventListener('click', openLightbox);
-    if (zoomBtn) zoomBtn.addEventListener('click', openLightbox);
+    if (stage) stage.addEventListener('click', openShotLightbox);
+    if (zoomBtn) zoomBtn.addEventListener('click', openShotLightbox);
+    if (sponsorQrBtn) {
+      sponsorQrBtn.addEventListener('click', function () {
+        showLightbox('wechat-pay.jpg', t('sponsor.lightboxCaption'));
+      });
+    }
     if (closeBtn) closeBtn.addEventListener('click', closeLightbox);
     if (lightbox) {
       lightbox.addEventListener('click', function (ev) {

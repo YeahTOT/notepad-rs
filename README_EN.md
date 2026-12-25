@@ -68,3 +68,17 @@ Tri-platform packaging scripts live under `packaging/`, wired to `.github/workfl
 ## License
 
 GNU General Public License v3.0 or later ([LICENSE](LICENSE)).
+
+---
+
+## Sponsor · Fuel Some Tokens
+
+**NotepadRS** is 100% free and open source under GPL-3.0 — no ads, no bloat. Building and maintaining a cross-platform Rust editor, fixing community issues, and keeping releases polished takes both time and a steady stream of **AI coding tokens**.
+
+If NotepadRS saves you time when editing code, inspecting huge logs, or comparing files, feel free to sponsor a few tokens via WeChat Pay below to keep the momentum going. Starring the repo, reporting issues, or opening PRs is equally appreciated!
+
+<div align="center">
+  <img src="site/wechat-pay.jpg" alt="WeChat Pay QR - Sponsor NotepadRS" width="240" />
+  <br />
+  <sub>Scan with WeChat Pay · Sponsor some AI tokens (completely optional, thank you ❤️)</sub>
+</div>

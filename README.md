@@ -128,3 +128,17 @@ crates/
 ## 开源协议
 
 本项目遵循 [GNU General Public License v3.0 (GPL-3.0-or-later)](LICENSE) 协议开源。欢迎提交 Issue 与 Pull Request，详见 [贡献指南](CONTRIBUTING.md)。
+
+---
+
+## 赞助支持 · 投喂一点 Token
+
+**NotepadRS** 遵循 GPL-3.0 协议永久免费开源、无广告、无捆绑。从零用 Rust 复刻并持续打磨性能、三端打包与社区 Issue 修复，背后少不了持续投入的时间与不断燃烧的 **AI Token 额度**。
+
+如果 NotepadRS 帮你在日常编码、看大日志或对比文件时省下了时间，欢迎微信扫码随意赞助一点 Token，给作者补充“算力弹药”，让项目持续迭代下去；当然，点一个 **Star ⭐**、反馈 **Issue** 或提交 **PR** 同样是莫大的鼓励！
+
+<div align="center">
+  <img src="site/wechat-pay.jpg" alt="微信收款码 - 赞助 NotepadRS" width="240" />
+  <br />
+  <sub>微信扫一扫 · 随意投喂一点 Token（自愿赞助，感谢支持 ❤️）</sub>
+</div>
