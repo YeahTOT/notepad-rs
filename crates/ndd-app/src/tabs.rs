@@ -15,15 +15,51 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
-/// Cached egui text layout (`Arc<Galley>`) for a single logical line (or wrapped visual chunk).
+/// Cached egui text layout (`Arc<Galley>`) and exact per-character X offsets for a single
+/// logical line (or wrapped visual chunk).
 #[derive(Clone)]
 pub struct CachedGalley {
     pub theme_id: ThemeId,
     pub font_size_bits: u32,
+    pub pixels_per_point_bits: u32,
     pub show_spaces: bool,
     pub tab_width: usize,
     pub wrap_cols: usize,
+    pub chunk_char_len: usize,
     pub galley: Arc<egui::Galley>,
+    /// Exact X offset (in points, relative to the line's text origin) for each logical
+    /// character boundary `0..=chunk_char_len`, derived directly from `galley.rows[0].glyphs`.
+    pub char_x: Arc<[f32]>,
+}
+
+impl CachedGalley {
+    /// Total rendered width of this line/chunk in points.
+    #[inline]
+    pub fn line_width(&self) -> f32 {
+        self.char_x.last().copied().unwrap_or(0.0)
+    }
+
+    /// Check whether this cached layout matches the current render parameters.
+    #[inline]
+    #[allow(clippy::too_many_arguments)]
+    pub fn matches(
+        &self,
+        theme_id: ThemeId,
+        font_size_bits: u32,
+        pixels_per_point_bits: u32,
+        show_spaces: bool,
+        tab_width: usize,
+        wrap_cols: usize,
+        expected_char_len: Option<usize>,
+    ) -> bool {
+        self.theme_id == theme_id
+            && self.font_size_bits == font_size_bits
+            && self.pixels_per_point_bits == pixels_per_point_bits
+            && self.show_spaces == show_spaces
+            && self.tab_width == tab_width
+            && self.wrap_cols == wrap_cols
+            && expected_char_len.is_none_or(|len| self.chunk_char_len == len)
+    }
 }
 
 pub struct TextTabState {

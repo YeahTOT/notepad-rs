@@ -85,29 +85,7 @@ pub fn render_code_editor(
     let p = &cfg.theme.palette;
 
     // 1. Drain granular edit events for O(1) incremental cache invalidation & find-match shifting.
-    let edit_events = tab.doc.drain_edit_events();
-    if !edit_events.is_empty() {
-        let mut min_dirty_line = usize::MAX;
-        for ev in &edit_events {
-            min_dirty_line = min_dirty_line.min(ev.start_line);
-            adjust_char_ranges_for_edit(
-                &mut tab.find_matches,
-                ev.start_char,
-                ev.old_end_char,
-                ev.new_len_chars,
-            );
-            tab.fold_dirty = true;
-        }
-        if min_dirty_line != usize::MAX {
-            tab.invalidate_from_line(min_dirty_line);
-        }
-        tab.last_edit_instant = Some(Instant::now());
-        tab.cached_revision = tab.doc.revision();
-    } else if tab.cached_revision != tab.doc.revision() {
-        // Fallback if revision bumped externally (e.g., reload from disk).
-        tab.invalidate_caches();
-        tab.cached_revision = tab.doc.revision();
-    }
+    sync_doc_caches(tab);
 
     if tab.cached_lang != tab.doc.language_id {
         tab.cached_lang = tab.doc.language_id.clone();
@@ -274,7 +252,11 @@ pub fn render_code_editor(
                         .get(vis_idx.min(visible_lines.len().saturating_sub(1)))
                         .copied()
                         .unwrap_or(0);
-                    let len = doc.line_len_chars(doc_line);
+                    let len = if doc_line < doc.line_count() {
+                        doc.line_len_chars(doc_line)
+                    } else {
+                        0
+                    };
                     VisualRow {
                         doc_line,
                         char_start: 0,
@@ -311,18 +293,45 @@ pub fn render_code_editor(
                 }
             }
 
-            // Estimate horizontal width cleanly.
+            // Estimate horizontal width cleanly using exact cached Galley widths when available.
+            let font_size_bits = cfg.font_size.to_bits();
+            let pixels_per_point_bits = ui.ctx().pixels_per_point().to_bits();
             let total_height =
                 (total_vis_rows as f32 * line_height + available.y * 0.5).max(available.y);
             let total_width = if effective_wrap {
                 available.x.max(gutter_w + 200.0)
             } else {
-                let mut max_c = 100usize;
+                let mut max_text_w = 100.0 * char_width;
                 for vis_idx in first_row.min(last_row)..last_row {
                     let doc_line = get_vrow(vis_idx, &tab.doc).doc_line;
-                    max_c = max_c.max(tab.doc.line_len_chars(doc_line) + 16);
+                    let line_w = if let Some(entry) =
+                        tab.galley_cache.get(&(doc_line, 0)).filter(|e| {
+                            e.matches(
+                                cfg.theme.id,
+                                font_size_bits,
+                                pixels_per_point_bits,
+                                cfg.show_spaces,
+                                cfg.tab_width,
+                                wrap_cols,
+                                None,
+                            )
+                        }) {
+                        entry.line_width()
+                    } else if doc_line < tab.doc.rope().len_lines() {
+                        let line_slice = tab.doc.rope().line(doc_line);
+                        let line_chars = tab.doc.line_len_chars(doc_line);
+                        let est_cols = if line_slice.len_bytes() > line_slice.len_chars() {
+                            line_chars.saturating_mul(2)
+                        } else {
+                            line_chars
+                        };
+                        est_cols as f32 * char_width
+                    } else {
+                        0.0
+                    };
+                    max_text_w = max_text_w.max(line_w + 16.0 * char_width);
                 }
-                (gutter_w + max_c as f32 * char_width + 48.0).max(available.x)
+                (gutter_w + max_text_w + 48.0).max(available.x)
             };
 
             let (canvas_rect, response) =
@@ -371,12 +380,23 @@ pub fn render_code_editor(
                         }
                     } else if cfg.show_web_addr {
                         let line_str = tab.doc.line_text(vrow.doc_line);
-                        let chunk_str = slice_chars(&line_str, vrow.char_start, vrow.char_end);
-                        let local_col = x_to_char_col(
-                            chunk_str,
+                        let chunk_galley = get_or_layout_chunk(
+                            ui,
+                            tab,
+                            vrow.doc_line,
+                            &line_str,
+                            vrow.char_start,
+                            vrow.char_end,
+                            None,
+                            cfg,
+                            syntax,
+                            catalog,
+                            &font_id,
+                            wrap_cols,
+                        );
+                        let local_col = x_to_char_col_from_offsets(
+                            &chunk_galley.char_x,
                             hover_pos.x - text_origin_x,
-                            char_width,
-                            cfg.tab_width,
                         );
                         if url_at_col(&line_str, vrow.char_start + local_col).is_some() {
                             CursorIcon::PointingHand
@@ -428,12 +448,23 @@ pub fn render_code_editor(
                     }
                 } else if local_gutter_x > gutter_w {
                     let line_str = tab.doc.line_text(doc_line);
-                    let chunk_str = slice_chars(&line_str, vrow.char_start, vrow.char_end);
-                    let local_col = x_to_char_col(
-                        chunk_str,
+                    let chunk_galley = get_or_layout_chunk(
+                        ui,
+                        tab,
+                        doc_line,
+                        &line_str,
+                        vrow.char_start,
+                        vrow.char_end,
+                        None,
+                        cfg,
+                        syntax,
+                        catalog,
+                        &font_id,
+                        wrap_cols,
+                    );
+                    let local_col = x_to_char_col_from_offsets(
+                        &chunk_galley.char_x,
                         pointer_pos.x - text_origin_x,
-                        char_width,
-                        cfg.tab_width,
                     );
                     let clicked_col = (vrow.char_start + local_col).min(line_str.chars().count());
                     let pos = Position::new(doc_line, clicked_col);
@@ -521,6 +552,10 @@ pub fn render_code_editor(
                     &mut events,
                 );
             }
+            if tab.doc.revision() != before_rev {
+                sync_doc_caches(tab);
+                ui.ctx().request_repaint();
+            }
             let caret_active_now = pointer_interacted
                 || tab.doc.revision() != before_rev
                 || tab.doc.selection != before_sel
@@ -541,7 +576,6 @@ pub fn render_code_editor(
             let cur_line = tab.doc.selection.head.line;
 
             // 6. Paint visible visual rows using incremental syntax cache + Arc<Galley> cache.
-            let font_size_bits = cfg.font_size.to_bits();
             let mut cached_line_no: Option<usize> = None;
             let mut cached_line_str = String::new();
             let mut cached_line_spans: Vec<HighlightSpan> = Vec::new();
@@ -550,6 +584,9 @@ pub fn render_code_editor(
             for vis_row in first_row.min(last_row)..last_row {
                 let vrow = get_vrow(vis_row, &tab.doc);
                 let doc_line = vrow.doc_line;
+                if doc_line >= tab.doc.line_count() {
+                    continue;
+                }
                 let row_y = canvas_rect.top() + vis_row as f32 * line_height;
                 let row_rect = Rect::from_min_max(
                     pos2(canvas_rect.left(), row_y),
@@ -583,20 +620,39 @@ pub fn render_code_editor(
                 }
 
                 let line_text = &cached_line_str;
+                let line_char_len = line_text.chars().count();
                 let line_char_start = tab.doc.rope().line_to_char(doc_line);
-                let chunk_char_start = vrow.char_start;
-                let chunk_char_end = vrow.char_end;
+                let chunk_char_start = vrow.char_start.min(line_char_len);
+                let chunk_char_end = vrow.char_end.min(line_char_len).max(chunk_char_start);
                 let chunk_abs_start = line_char_start + chunk_char_start;
                 let chunk_abs_end = line_char_start + chunk_char_end;
                 let chunk_text = slice_chars(line_text, chunk_char_start, chunk_char_end);
 
-                // Indent guides (only on first visual chunk of a line).
+                // Cached Arc<Galley> + exact glyph X-offset table for this visual chunk.
+                let chunk_galley = get_or_layout_chunk(
+                    ui,
+                    tab,
+                    doc_line,
+                    line_text,
+                    chunk_char_start,
+                    chunk_char_end,
+                    Some(&cached_line_spans),
+                    cfg,
+                    syntax,
+                    catalog,
+                    &font_id,
+                    wrap_cols,
+                );
+                let char_x = chunk_galley.char_x.as_ref();
+
+                // Indent guides (only on first visual chunk of a line, bounded to chunk_text).
                 if cfg.show_indent_guide && vrow.is_first_chunk {
-                    let lead_cols = leading_visual_cols(line_text, cfg.tab_width);
+                    let lead_cols = leading_visual_cols(chunk_text, cfg.tab_width);
                     let step = cfg.tab_width.max(1);
                     let mut col = step;
                     while col < lead_cols {
-                        let gx = text_origin_x + col as f32 * char_width;
+                        let gx = text_origin_x
+                            + indent_col_to_x(chunk_text, col, cfg.tab_width, char_x, char_width);
                         painter.line_segment(
                             [pos2(gx, row_y), pos2(gx, row_y + line_height)],
                             Stroke::new(1.0_f32, to_color32(p.indent_guide)),
@@ -617,7 +673,7 @@ pub fn render_code_editor(
                     };
                     paint_char_range_highlights(
                         &painter,
-                        chunk_text,
+                        char_x,
                         chunk_abs_start,
                         chunk_abs_end,
                         ranges,
@@ -625,7 +681,6 @@ pub fn render_code_editor(
                         row_y,
                         line_height,
                         char_width,
-                        cfg.tab_width,
                         mark_col,
                     );
                 }
@@ -634,7 +689,7 @@ pub fn render_code_editor(
                 if !tab.smart_word_matches.is_empty() {
                     paint_char_range_highlights(
                         &painter,
-                        chunk_text,
+                        char_x,
                         chunk_abs_start,
                         chunk_abs_end,
                         &tab.smart_word_matches,
@@ -642,14 +697,13 @@ pub fn render_code_editor(
                         row_y,
                         line_height,
                         char_width,
-                        cfg.tab_width,
                         to_color32_alpha(p.smart_highlight_bg, 150),
                     );
                 }
                 if !tab.find_matches.is_empty() {
                     paint_char_range_highlights(
                         &painter,
-                        chunk_text,
+                        char_x,
                         chunk_abs_start,
                         chunk_abs_end,
                         &tab.find_matches,
@@ -657,7 +711,6 @@ pub fn render_code_editor(
                         row_y,
                         line_height,
                         char_width,
-                        cfg.tab_width,
                         to_color32_alpha(p.find_match_bg, 200),
                     );
                 }
@@ -667,13 +720,13 @@ pub fn render_code_editor(
                     for bpos in [b1, b2] {
                         if bpos >= chunk_abs_start && bpos < chunk_abs_end {
                             let c = bpos - chunk_abs_start;
-                            let x0 = text_origin_x
-                                + char_col_to_visual_col(chunk_text, c, cfg.tab_width) as f32
-                                    * char_width;
+                            let x0 = text_origin_x + col_to_x_from_offsets(char_x, c, char_width);
+                            let x1 =
+                                text_origin_x + col_to_x_from_offsets(char_x, c + 1, char_width);
                             painter.rect_filled(
-                                Rect::from_min_size(
+                                Rect::from_min_max(
                                     pos2(x0, row_y + 1.0),
-                                    vec2(char_width, line_height - 2.0),
+                                    pos2(x1.max(x0 + 2.0), row_y + line_height - 1.0),
                                 ),
                                 CornerRadius::same(2),
                                 to_color32(p.brace_match_bg),
@@ -683,17 +736,36 @@ pub fn render_code_editor(
                 }
 
                 // Selection highlights (Column Block or Primary + Multi-Cursor selections)
+                let is_last_chunk = chunk_char_end >= line_char_len;
                 if let Some(col_sel) = tab.doc.column_selection {
                     let (l0, l1) = col_sel.line_range();
                     let (c0, c1) = col_sel.col_range();
-                    if doc_line >= l0 && doc_line <= l1 && vrow.is_first_chunk {
-                        let x0 = text_origin_x + c0 as f32 * char_width;
-                        let x1 = text_origin_x + c1.max(c0 + 1) as f32 * char_width;
-                        painter.rect_filled(
-                            Rect::from_min_max(pos2(x0, row_y), pos2(x1, row_y + line_height)),
-                            CornerRadius::ZERO,
-                            to_color32_alpha(p.selection_bg, 210),
-                        );
+                    let col_end = c1.max(c0 + 1);
+                    if doc_line >= l0 && doc_line <= l1 {
+                        let s = c0.max(chunk_char_start);
+                        let e = if is_last_chunk {
+                            col_end
+                        } else {
+                            col_end.min(chunk_char_end)
+                        };
+                        if e > s {
+                            let local_c0 = s - chunk_char_start;
+                            let local_c1 = e - chunk_char_start;
+                            let x0 =
+                                text_origin_x + col_to_x_from_offsets(char_x, local_c0, char_width);
+                            let x1 =
+                                text_origin_x + col_to_x_from_offsets(char_x, local_c1, char_width);
+                            if x1 > x0 {
+                                painter.rect_filled(
+                                    Rect::from_min_max(
+                                        pos2(x0, row_y),
+                                        pos2(x1, row_y + line_height),
+                                    ),
+                                    CornerRadius::ZERO,
+                                    to_color32_alpha(p.selection_bg, 210),
+                                );
+                            }
+                        }
                     }
                 } else {
                     for sel in &all_selections {
@@ -712,9 +784,8 @@ pub fn render_code_editor(
                         let line_sel_e = if doc_line == sel_end.line {
                             sel_end.col
                         } else {
-                            line_text.chars().count() + 1
+                            line_char_len + 1
                         };
-                        let is_last_chunk = chunk_char_end >= line_text.chars().count();
                         let c0 = line_sel_s.max(chunk_char_start);
                         let c1 = line_sel_e.min(if is_last_chunk {
                             chunk_char_end + 1
@@ -724,14 +795,10 @@ pub fn render_code_editor(
                         if c1 > c0 {
                             let local_c0 = c0 - chunk_char_start;
                             let local_c1 = c1 - chunk_char_start;
-                            let x0 = text_origin_x
-                                + char_col_to_visual_col(chunk_text, local_c0, cfg.tab_width)
-                                    as f32
-                                    * char_width;
-                            let x1 = text_origin_x
-                                + char_col_to_visual_col(chunk_text, local_c1, cfg.tab_width)
-                                    as f32
-                                    * char_width;
+                            let x0 =
+                                text_origin_x + col_to_x_from_offsets(char_x, local_c0, char_width);
+                            let x1 =
+                                text_origin_x + col_to_x_from_offsets(char_x, local_c1, char_width);
                             if x1 > x0 {
                                 painter.rect_filled(
                                     Rect::from_min_max(
@@ -746,57 +813,20 @@ pub fn render_code_editor(
                     }
                 }
 
-                // Cached Arc<Galley> lookup / build for this visual chunk.
-                let cache_key = (doc_line, chunk_char_start);
-                let galley = if let Some(entry) = tab.galley_cache.get(&cache_key).filter(|e| {
-                    e.theme_id == cfg.theme.id
-                        && e.font_size_bits == font_size_bits
-                        && e.show_spaces == cfg.show_spaces
-                        && e.tab_width == cfg.tab_width
-                        && e.wrap_cols == wrap_cols
-                }) {
-                    Arc::clone(&entry.galley)
-                } else {
-                    let chunk_spans = slice_spans_for_chunk(
-                        line_text,
-                        &cached_line_spans,
-                        chunk_char_start,
-                        chunk_char_end,
-                    );
-                    let job = build_line_layout_job(
-                        chunk_text,
-                        &chunk_spans,
-                        cfg,
-                        &font_id,
-                        to_color32(p.whitespace),
-                    );
-                    let g = ui.fonts(|f| f.layout_job(job));
-                    tab.galley_cache.insert(
-                        cache_key,
-                        CachedGalley {
-                            theme_id: cfg.theme.id,
-                            font_size_bits,
-                            show_spaces: cfg.show_spaces,
-                            tab_width: cfg.tab_width,
-                            wrap_cols,
-                            galley: Arc::clone(&g),
-                        },
-                    );
-                    g
-                };
-                painter.galley(pos2(text_origin_x, row_y + 2.0), galley, to_color32(p.fg));
+                // Paint the text Galley on top of background highlights.
+                painter.galley(
+                    pos2(text_origin_x, row_y + 2.0),
+                    Arc::clone(&chunk_galley.galley),
+                    to_color32(p.fg),
+                );
 
                 // Optional URL underlines
                 if cfg.show_web_addr && chunk_text.contains("://") {
                     for (bs, be, _) in detect_urls(chunk_text) {
                         let cs = chunk_text[..bs].chars().count();
                         let ce = chunk_text[..be].chars().count();
-                        let x0 = text_origin_x
-                            + char_col_to_visual_col(chunk_text, cs, cfg.tab_width) as f32
-                                * char_width;
-                        let x1 = text_origin_x
-                            + char_col_to_visual_col(chunk_text, ce, cfg.tab_width) as f32
-                                * char_width;
+                        let x0 = text_origin_x + col_to_x_from_offsets(char_x, cs, char_width);
+                        let x1 = text_origin_x + col_to_x_from_offsets(char_x, ce, char_width);
                         painter.line_segment(
                             [
                                 pos2(x0, row_y + line_height - 2.0),
@@ -808,10 +838,8 @@ pub fn render_code_editor(
                 }
 
                 // Visible EOL badge & Fold indicator on the final chunk of each logical line.
-                let is_last_chunk = chunk_char_end >= line_text.chars().count();
                 if is_last_chunk {
-                    let line_visual_end =
-                        text_origin_x + visual_width(chunk_text, cfg.tab_width) as f32 * char_width;
+                    let line_visual_end = text_origin_x + chunk_galley.line_width();
                     if cfg.show_eol {
                         let eol_label = tab.doc.line_ending.short_name();
                         let pill = Rect::from_min_size(
@@ -843,24 +871,25 @@ pub fn render_code_editor(
                             } else {
                                 format!(" ... +{hidden_cnt} ")
                             };
-                            let badge_units: f32 = badge
-                                .chars()
-                                .map(|c| if c.is_ascii() { 0.82 } else { 1.65 })
-                                .sum();
+                            let badge_font = FontId::monospace((cfg.font_size * 0.8).max(10.0));
+                            let badge_galley = ui.fonts(|f| {
+                                f.layout_no_wrap(badge, badge_font, to_color32(p.accent))
+                            });
                             let b_rect = Rect::from_min_size(
                                 pos2(line_visual_end + 8.0, row_y + 2.0),
-                                vec2(badge_units * char_width + 6.0, line_height - 4.0),
+                                vec2(badge_galley.rect.width() + 8.0, line_height - 4.0),
                             );
                             painter.rect_filled(
                                 b_rect,
                                 CornerRadius::same(4),
                                 to_color32_alpha(p.accent, 50),
                             );
-                            painter.text(
-                                b_rect.center(),
-                                egui::Align2::CENTER_CENTER,
-                                badge,
-                                FontId::monospace((cfg.font_size * 0.8).max(10.0)),
+                            painter.galley(
+                                pos2(
+                                    b_rect.left() + 4.0,
+                                    b_rect.center().y - badge_galley.rect.height() * 0.5,
+                                ),
+                                badge_galley,
                                 to_color32(p.accent),
                             );
                         }
@@ -886,9 +915,8 @@ pub fn render_code_editor(
                         continue;
                     }
                     let local_col = col.saturating_sub(chunk_char_start);
-                    let caret_x = text_origin_x
-                        + char_col_to_visual_col(chunk_text, local_col, cfg.tab_width) as f32
-                            * char_width;
+                    let caret_x =
+                        text_origin_x + col_to_x_from_offsets(char_x, local_col, char_width);
 
                     if sel_idx == 0 {
                         if has_focus {
@@ -899,8 +927,14 @@ pub fn render_code_editor(
 
                         // Inline CJK IME preedit composition overlay with underline
                         if !tab.ime_preedit.is_empty() {
-                            let pre_w =
-                                visual_width(&tab.ime_preedit, cfg.tab_width) as f32 * char_width;
+                            let pre_galley = ui.fonts(|f| {
+                                f.layout_no_wrap(
+                                    tab.ime_preedit.clone(),
+                                    font_id.clone(),
+                                    to_color32(p.accent),
+                                )
+                            });
+                            let pre_w = pre_galley.rect.width();
                             let pre_rect = Rect::from_min_size(
                                 pos2(caret_x, row_y + 1.0),
                                 vec2(pre_w + 4.0, line_height - 2.0),
@@ -910,11 +944,9 @@ pub fn render_code_editor(
                                 CornerRadius::same(2),
                                 to_color32(p.current_line_bg),
                             );
-                            painter.text(
+                            painter.galley(
                                 pos2(caret_x + 2.0, row_y + 2.0),
-                                egui::Align2::LEFT_TOP,
-                                &tab.ime_preedit,
-                                font_id.clone(),
+                                pre_galley,
                                 to_color32(p.accent),
                             );
                             painter.line_segment(
@@ -974,6 +1006,9 @@ pub fn render_code_editor(
             for vis_row in first_row.min(last_row)..last_row {
                 let vrow = get_vrow(vis_row, &tab.doc);
                 let doc_line = vrow.doc_line;
+                if doc_line >= tab.doc.line_count() {
+                    continue;
+                }
                 let row_y = canvas_rect.top() + vis_row as f32 * line_height;
 
                 if !vrow.is_first_chunk {
@@ -1837,6 +1872,110 @@ fn char_to_byte_offset(s: &str, char_idx: usize) -> usize {
     s.char_indices().nth(char_idx).map_or(s.len(), |(bi, _)| bi)
 }
 
+fn sync_doc_caches(tab: &mut TextTabState) {
+    let edit_events = tab.doc.drain_edit_events();
+    if !edit_events.is_empty() {
+        let mut min_dirty_line = usize::MAX;
+        for ev in &edit_events {
+            min_dirty_line = min_dirty_line.min(ev.start_line);
+            adjust_char_ranges_for_edit(
+                &mut tab.find_matches,
+                ev.start_char,
+                ev.old_end_char,
+                ev.new_len_chars,
+            );
+            tab.fold_dirty = true;
+        }
+        if min_dirty_line != usize::MAX {
+            tab.invalidate_from_line(min_dirty_line);
+        }
+        tab.last_edit_instant = Some(Instant::now());
+        tab.cached_revision = tab.doc.revision();
+    } else if tab.cached_revision != tab.doc.revision() {
+        // Fallback if revision bumped externally (e.g., reload from disk).
+        tab.invalidate_caches();
+        tab.cached_revision = tab.doc.revision();
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn get_or_layout_chunk(
+    ui: &Ui,
+    tab: &mut TextTabState,
+    doc_line: usize,
+    line_text: &str,
+    chunk_char_start: usize,
+    chunk_char_end: usize,
+    spans_override: Option<&[HighlightSpan]>,
+    cfg: &EditorRenderConfig<'_>,
+    syntax: &SyntaxEngine,
+    catalog: &LanguageCatalog,
+    font_id: &FontId,
+    wrap_cols: usize,
+) -> CachedGalley {
+    let font_size_bits = cfg.font_size.to_bits();
+    let pixels_per_point_bits = ui.ctx().pixels_per_point().to_bits();
+    let expected_char_len = chunk_char_end.saturating_sub(chunk_char_start);
+    let cache_key = (doc_line, chunk_char_start);
+
+    if let Some(entry) = tab.galley_cache.get(&cache_key).filter(|e| {
+        e.matches(
+            cfg.theme.id,
+            font_size_bits,
+            pixels_per_point_bits,
+            cfg.show_spaces,
+            cfg.tab_width,
+            wrap_cols,
+            Some(expected_char_len),
+        )
+    }) {
+        return entry.clone();
+    }
+
+    let chunk_text = slice_chars(line_text, chunk_char_start, chunk_char_end);
+    let chunk_char_len = chunk_text.chars().count();
+    let owned_spans;
+    let line_spans: &[HighlightSpan] = if let Some(sp) = spans_override {
+        sp
+    } else if tab.disable_syntax_for_perf {
+        &[]
+    } else {
+        owned_spans = tab.syntax_cache.get_or_highlight(
+            doc_line,
+            |ln| tab.doc.line_text(ln),
+            &tab.doc.language_id,
+            syntax,
+            catalog,
+        );
+        &owned_spans
+    };
+
+    let chunk_spans =
+        slice_spans_for_chunk(line_text, line_spans, chunk_char_start, chunk_char_end);
+    let job = build_line_layout_job(
+        chunk_text,
+        &chunk_spans,
+        cfg,
+        font_id,
+        to_color32(cfg.theme.palette.whitespace),
+    );
+    let galley = ui.fonts(|f| f.layout_job(job));
+    let char_x = compute_char_x_offsets(chunk_text, &galley, cfg.tab_width);
+    let cached = CachedGalley {
+        theme_id: cfg.theme.id,
+        font_size_bits,
+        pixels_per_point_bits,
+        show_spaces: cfg.show_spaces,
+        tab_width: cfg.tab_width,
+        wrap_cols,
+        chunk_char_len,
+        galley,
+        char_x,
+    };
+    tab.galley_cache.insert(cache_key, cached.clone());
+    cached
+}
+
 fn build_line_layout_job(
     line: &str,
     spans: &[HighlightSpan],
@@ -1844,37 +1983,32 @@ fn build_line_layout_job(
     font_id: &FontId,
     ws_color: Color32,
 ) -> LayoutJob {
-    let mut job = LayoutJob::default();
+    let mut job = LayoutJob {
+        break_on_newline: false,
+        ..Default::default()
+    };
     let p = &cfg.theme.palette;
     let default_fg = to_color32(p.fg);
+    let make_format = |color: Color32| TextFormat {
+        font_id: font_id.clone(),
+        color,
+        valign: Align::Center,
+        ..Default::default()
+    };
 
     let push_segment = |job: &mut LayoutJob, seg: &str, color: Color32| {
+        if seg.is_empty() {
+            return;
+        }
         if !cfg.show_spaces && !seg.contains('\t') {
-            job.append(
-                seg,
-                0.0,
-                TextFormat {
-                    font_id: font_id.clone(),
-                    color,
-                    valign: Align::Center,
-                    ..Default::default()
-                },
-            );
+            job.append(seg, 0.0, make_format(color));
             return;
         }
         let mut buf = String::new();
         for ch in seg.chars() {
             if ch == '\t' {
                 if !buf.is_empty() {
-                    job.append(
-                        &buf,
-                        0.0,
-                        TextFormat {
-                            font_id: font_id.clone(),
-                            color,
-                            ..Default::default()
-                        },
-                    );
+                    job.append(&buf, 0.0, make_format(color));
                     buf.clear();
                 }
                 let tab_vis = if cfg.show_spaces {
@@ -1889,78 +2023,148 @@ fn build_line_layout_job(
                 job.append(
                     &tab_vis,
                     0.0,
-                    TextFormat {
-                        font_id: font_id.clone(),
-                        color: if cfg.show_spaces { ws_color } else { color },
-                        ..Default::default()
-                    },
+                    make_format(if cfg.show_spaces { ws_color } else { color }),
                 );
             } else if ch == ' ' && cfg.show_spaces {
                 if !buf.is_empty() {
-                    job.append(
-                        &buf,
-                        0.0,
-                        TextFormat {
-                            font_id: font_id.clone(),
-                            color,
-                            ..Default::default()
-                        },
-                    );
+                    job.append(&buf, 0.0, make_format(color));
                     buf.clear();
                 }
-                job.append(
-                    "·",
-                    0.0,
-                    TextFormat {
-                        font_id: font_id.clone(),
-                        color: ws_color,
-                        ..Default::default()
-                    },
-                );
+                job.append("·", 0.0, make_format(ws_color));
             } else {
                 buf.push(ch);
             }
         }
         if !buf.is_empty() {
-            job.append(
-                &buf,
-                0.0,
-                TextFormat {
-                    font_id: font_id.clone(),
-                    color,
-                    ..Default::default()
-                },
-            );
+            job.append(&buf, 0.0, make_format(color));
         }
     };
 
     if spans.is_empty() {
         push_segment(&mut job, line, default_fg);
     } else {
+        // Emit every byte of `line` contiguously with zero gaps or overlaps so glyph indices
+        // stay strictly 1:1 (or 1:tab_width for '\t') with `line.chars()`.
+        let mut cursor = 0usize;
         for sp in spans {
-            let s = sp.byte_start.min(line.len());
-            let e = sp.byte_end.min(line.len());
+            let s = sp.byte_start.max(cursor).min(line.len());
+            let e = sp.byte_end.max(s).min(line.len());
+            if s > cursor && line.is_char_boundary(cursor) && line.is_char_boundary(s) {
+                push_segment(&mut job, &line[cursor..s], default_fg);
+                cursor = s;
+            }
             if s < e && line.is_char_boundary(s) && line.is_char_boundary(e) {
                 let color = to_color32(sp.kind.color(p));
                 push_segment(&mut job, &line[s..e], color);
+                cursor = e;
             }
+        }
+        if cursor < line.len() && line.is_char_boundary(cursor) {
+            push_segment(&mut job, &line[cursor..], default_fg);
         }
     }
     job
 }
 
+/// Extract exact rendered X offsets (in points, relative to line text origin) for every logical
+/// character boundary `0..=chunk_text.chars().count()` directly from the laid-out `egui::Galley`.
+fn compute_char_x_offsets(chunk_text: &str, galley: &egui::Galley, tab_width: usize) -> Arc<[f32]> {
+    let char_count = chunk_text.chars().count();
+    let mut offsets = Vec::with_capacity(char_count + 1);
+    let tab_glyphs = tab_width.max(1);
+
+    if let Some(row) = galley.rows.first() {
+        let mut g_idx = 0usize;
+        let mut prev_x = 0.0_f32;
+        for ch in chunk_text.chars() {
+            let x = row.x_offset(g_idx).max(prev_x);
+            offsets.push(x);
+            prev_x = x;
+            g_idx += if ch == '\t' { tab_glyphs } else { 1 };
+        }
+        offsets.push(row.x_offset(g_idx).max(prev_x));
+    } else {
+        offsets.resize(char_count + 1, 0.0);
+    }
+
+    Arc::from(offsets)
+}
+
+/// Map a logical character column in a visual chunk to its exact X offset relative to
+/// `text_origin_x`. Columns beyond the chunk end (e.g., virtual newline selection) extend
+/// linearly using `fallback_char_width`.
+fn col_to_x_from_offsets(offsets: &[f32], col: usize, fallback_char_width: f32) -> f32 {
+    if let Some(&x) = offsets.get(col) {
+        x
+    } else if let Some(&last_x) = offsets.last() {
+        let extra = col.saturating_sub(offsets.len().saturating_sub(1));
+        last_x + extra as f32 * fallback_char_width
+    } else {
+        col as f32 * fallback_char_width
+    }
+}
+
+/// Map a local X coordinate (relative to `text_origin_x`) to the nearest logical character
+/// boundary using binary search over the exact `Galley`-derived glyph X offsets.
+fn x_to_char_col_from_offsets(offsets: &[f32], local_x: f32) -> usize {
+    let char_count = offsets.len().saturating_sub(1);
+    if char_count == 0 || local_x <= offsets[0] {
+        return 0;
+    }
+    if local_x >= offsets[char_count] {
+        return char_count;
+    }
+    let right = offsets.partition_point(|&x| x <= local_x);
+    let left = right.saturating_sub(1);
+    let mid = (offsets[left] + offsets[right]) * 0.5;
+    if local_x < mid {
+        left
+    } else {
+        right
+    }
+}
+
+/// Resolve an indentation guide visual column into exact X coordinates using leading whitespace
+/// glyph offsets.
+fn indent_col_to_x(
+    line: &str,
+    target_vcol: usize,
+    tab_width: usize,
+    char_x: &[f32],
+    fallback_char_width: f32,
+) -> f32 {
+    let mut vis = 0usize;
+    for (ci, ch) in line.chars().enumerate() {
+        if vis == target_vcol {
+            return col_to_x_from_offsets(char_x, ci, fallback_char_width);
+        }
+        let cw = match ch {
+            '\t' => tab_width.max(1),
+            ' ' => 1,
+            _ => break,
+        };
+        if vis + cw > target_vcol {
+            let x0 = col_to_x_from_offsets(char_x, ci, fallback_char_width);
+            let x1 = col_to_x_from_offsets(char_x, ci + 1, fallback_char_width);
+            let frac = (target_vcol - vis) as f32 / cw as f32;
+            return x0 + (x1 - x0) * frac;
+        }
+        vis += cw;
+    }
+    target_vcol as f32 * fallback_char_width
+}
+
 #[allow(clippy::too_many_arguments)]
 fn paint_char_range_highlights(
     painter: &egui::Painter,
-    chunk_text: &str,
+    char_x: &[f32],
     chunk_abs_start: usize,
     chunk_abs_end: usize,
     ranges: &[(usize, usize)],
     text_origin_x: f32,
     row_y: f32,
     line_height: f32,
-    char_width: f32,
-    tab_width: usize,
+    fallback_char_width: f32,
     color: Color32,
 ) {
     let idx = ranges.partition_point(|&(_, end)| end <= chunk_abs_start);
@@ -1971,10 +2175,8 @@ fn paint_char_range_highlights(
         let c0 = rs.saturating_sub(chunk_abs_start);
         let c1 = re.min(chunk_abs_end).saturating_sub(chunk_abs_start);
         if c1 > c0 {
-            let x0 = text_origin_x
-                + char_col_to_visual_col(chunk_text, c0, tab_width) as f32 * char_width;
-            let x1 = text_origin_x
-                + char_col_to_visual_col(chunk_text, c1, tab_width) as f32 * char_width;
+            let x0 = text_origin_x + col_to_x_from_offsets(char_x, c0, fallback_char_width);
+            let x1 = text_origin_x + col_to_x_from_offsets(char_x, c1, fallback_char_width);
             painter.rect_filled(
                 Rect::from_min_max(pos2(x0, row_y + 1.0), pos2(x1, row_y + line_height - 1.0)),
                 CornerRadius::same(2),
@@ -2008,46 +2210,11 @@ fn is_wide_cjk(ch: char) -> bool {
     )
 }
 
-fn char_col_to_visual_col(line: &str, char_col: usize, tab_width: usize) -> usize {
-    let mut vis = 0usize;
-    let mut taken = 0usize;
-    for ch in line.chars() {
-        if taken >= char_col {
-            break;
-        }
-        vis += char_display_width(ch, tab_width);
-        taken += 1;
-    }
-    if char_col > taken {
-        vis += char_col - taken;
-    }
-    vis
-}
-
-fn visual_width(line: &str, tab_width: usize) -> usize {
-    line.chars().map(|c| char_display_width(c, tab_width)).sum()
-}
-
 fn leading_visual_cols(line: &str, tab_width: usize) -> usize {
     line.chars()
         .take_while(|c| *c == ' ' || *c == '\t')
         .map(|c| char_display_width(c, tab_width))
         .sum()
-}
-
-fn x_to_char_col(line: &str, local_x: f32, char_width: f32, tab_width: usize) -> usize {
-    if local_x <= 0.0 {
-        return 0;
-    }
-    let mut acc_x = 0.0f32;
-    for (idx, ch) in line.chars().enumerate() {
-        let w = char_display_width(ch, tab_width) as f32 * char_width;
-        if local_x < acc_x + w * 0.55 {
-            return idx;
-        }
-        acc_x += w;
-    }
-    line.chars().count()
 }
 
 fn select_word_at(doc: &mut ndd_core::Document, pos: Position) {
@@ -2093,6 +2260,8 @@ fn url_at_col(line: &str, char_col: usize) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ndd_core::Document;
+    use ndd_syntax::{ThemeId, TokenKind};
 
     #[test]
     fn visual_word_wrap_ascii_and_cjk() {
@@ -2123,5 +2292,372 @@ mod tests {
             first.ends_with('：'),
             "expected punctuation to stay on row 1: {first:?}"
         );
+    }
+
+    #[test]
+    fn cjk_non_double_width_hit_test_and_selection_alignment() {
+        // Reproduces Windows Cascadia Mono (8.4px ASCII) + Microsoft YaHei (14.0px CJK, NOT 2*8.4)
+        // on the exact line reported in issue #4.
+        let line = "顶会/顶刊研究标准：本项目以发表顶会/顶刊论文为目标。方法设计必须坚持简洁";
+        let mut offsets = Vec::with_capacity(line.chars().count() + 1);
+        let mut x = 0.0_f32;
+        offsets.push(x);
+        for ch in line.chars() {
+            x += if ch.is_ascii() { 8.4 } else { 14.0 };
+            offsets.push(x);
+        }
+
+        // Every character's left half snaps to its left boundary and right half to its right boundary
+        // (zero drift and never splits a character in half).
+        let char_count = line.chars().count();
+        for i in 0..char_count {
+            let x0 = offsets[i];
+            let x1 = offsets[i + 1];
+            assert_eq!(
+                x_to_char_col_from_offsets(&offsets, x0 + (x1 - x0) * 0.25),
+                i
+            );
+            assert_eq!(
+                x_to_char_col_from_offsets(&offsets, x0 + (x1 - x0) * 0.75),
+                i + 1
+            );
+            assert!((col_to_x_from_offsets(&offsets, i, 8.4) - x0).abs() < 1e-4);
+        }
+
+        // Visually dragging across "方法设计必须坚" selects exactly "方法设计必须坚" (not "为目标。方").
+        let target = "方法设计必须坚";
+        let target_byte_start = line.find(target).unwrap();
+        let target_char_start = line[..target_byte_start].chars().count();
+        let target_char_end = target_char_start + target.chars().count();
+        let drag_start_col = x_to_char_col_from_offsets(&offsets, offsets[target_char_start] + 1.0);
+        let drag_end_col = x_to_char_col_from_offsets(&offsets, offsets[target_char_end] - 1.0);
+        assert_eq!(slice_chars(line, drag_start_col, drag_end_col), target);
+
+        // Zero-width combining mark keeps offsets monotonic and binary search exact.
+        let zw_offsets = [0.0_f32, 8.0, 8.0, 16.0];
+        assert_eq!(x_to_char_col_from_offsets(&zw_offsets, -5.0), 0);
+        assert_eq!(x_to_char_col_from_offsets(&zw_offsets, 2.0), 0);
+        assert_eq!(x_to_char_col_from_offsets(&zw_offsets, 6.0), 1);
+        assert_eq!(x_to_char_col_from_offsets(&zw_offsets, 10.0), 2);
+        assert_eq!(x_to_char_col_from_offsets(&zw_offsets, 14.0), 3);
+        assert_eq!(x_to_char_col_from_offsets(&zw_offsets, 99.0), 3);
+
+        // Virtual column past EOL extends cleanly with fallback width.
+        let eol_x = *offsets.last().unwrap();
+        assert!(
+            (col_to_x_from_offsets(&offsets, char_count + 1, 8.4) - (eol_x + 8.4)).abs() < 1e-4
+        );
+    }
+
+    #[test]
+    fn galley_offsets_align_with_tabs_whitespace_and_gapped_spans() {
+        let ctx = egui::Context::default();
+        let theme = Theme::builtin(ThemeId::Default);
+        let line = "\t  fn demo() /* 中文注释 */";
+        let font_id = FontId::monospace(14.0);
+
+        // Intentionally supply spans with a gap and trailing uncovered bytes to ensure
+        // `build_line_layout_job` preserves exact 1:1 / 1:tab_width glyph correspondence.
+        let fn_start = line.find("fn").unwrap();
+        let spans = vec![HighlightSpan {
+            byte_start: fn_start,
+            byte_end: fn_start + 2,
+            kind: TokenKind::Keyword,
+        }];
+
+        for show_spaces in [false, true] {
+            let cfg = EditorRenderConfig {
+                theme: &theme,
+                i18n: I18n::new(ndd_config::UiLanguage::English),
+                font_size: 14.0,
+                tab_width: 4,
+                replace_tab_with_spaces: false,
+                auto_indent: true,
+                auto_close_brackets: false,
+                enable_autocomplete: false,
+                word_wrap: false,
+                show_spaces,
+                show_eol: false,
+                show_indent_guide: true,
+                show_web_addr: false,
+                allow_keyboard_input: true,
+                pane_id: "test_offsets",
+            };
+
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                let job = build_line_layout_job(
+                    line,
+                    &spans,
+                    &cfg,
+                    &font_id,
+                    to_color32(theme.palette.whitespace),
+                );
+                let galley = ctx.fonts(|f| f.layout_job(job));
+                assert_eq!(galley.rows.len(), 1);
+
+                let char_x = compute_char_x_offsets(line, &galley, cfg.tab_width);
+                let char_count = line.chars().count();
+                assert_eq!(char_x.len(), char_count + 1);
+                assert!(char_x.windows(2).all(|w| w[0] <= w[1]));
+
+                // Verify every character boundary matches the exact glyph X in `galley.rows[0]`.
+                let row = &galley.rows[0];
+                let mut g_idx = 0usize;
+                for (ci, ch) in line.chars().enumerate() {
+                    assert!(
+                        (char_x[ci] - row.x_offset(g_idx)).abs() < 1e-4,
+                        "mismatch at char {ci} ({ch:?}), show_spaces={show_spaces}"
+                    );
+                    g_idx += if ch == '\t' { cfg.tab_width } else { 1 };
+                }
+                assert!((char_x[char_count] - row.x_offset(g_idx)).abs() < 1e-4);
+
+                // Leading tab (4 cols) + 2 spaces: indent guide at visual col 4 must sit exactly at char index 1.
+                let guide_x = indent_col_to_x(line, 4, cfg.tab_width, &char_x, 8.0);
+                assert!((guide_x - char_x[1]).abs() < 1e-4);
+
+                // Empty line yields a single [0.0] offset.
+                let empty_job = build_line_layout_job(
+                    "",
+                    &[],
+                    &cfg,
+                    &font_id,
+                    to_color32(theme.palette.whitespace),
+                );
+                let empty_galley = ctx.fonts(|f| f.layout_job(empty_job));
+                let empty_x = compute_char_x_offsets("", &empty_galley, cfg.tab_width);
+                assert_eq!(empty_x.as_ref(), &[0.0_f32]);
+
+                // Invisible chars ('\r' and ZWSP '\u{200B}') still emit zero-advance glyphs in epaint 0.31
+                // so subsequent characters stay strictly aligned without 1-char drift.
+                let inv_line = "ab\rcd\u{200B}ef";
+                let inv_job = build_line_layout_job(
+                    inv_line,
+                    &[],
+                    &cfg,
+                    &font_id,
+                    to_color32(theme.palette.whitespace),
+                );
+                let inv_galley = ctx.fonts(|f| f.layout_job(inv_job));
+                let inv_x = compute_char_x_offsets(inv_line, &inv_galley, cfg.tab_width);
+                let inv_row = &inv_galley.rows[0];
+                assert_eq!(inv_x.len(), inv_line.chars().count() + 1);
+                for ci in 0..inv_line.chars().count() {
+                    assert!((inv_x[ci] - inv_row.x_offset(ci)).abs() < 1e-4);
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn headless_editor_drag_selection_and_click_snap_match_galley_glyphs() {
+        let ctx = egui::Context::default();
+        // Put proportional Ubuntu-Light first in Monospace so glyphs have strongly non-uniform
+        // widths (mirroring Windows Cascadia Mono + Microsoft YaHei width mismatch deterministically).
+        let mut fonts = egui::FontDefinitions::default();
+        if let Some(mono) = fonts.families.get_mut(&egui::FontFamily::Monospace) {
+            mono.insert(0, "Ubuntu-Light".to_owned());
+        }
+        ctx.set_fonts(fonts);
+
+        let theme = Theme::builtin(ThemeId::Default);
+        let syntax = SyntaxEngine::new();
+        let catalog = LanguageCatalog::new();
+        let mut macro_rec = MacroRecorder::default();
+        let mut clipboard_fallback = String::new();
+
+        let line0 = "iiiiii/WWWWW/目标。方法设计必须坚持简洁/iiiiii";
+        let line1 = "严格遵守标准学术实验流程与受控对照原则";
+        let doc = Document::from_text("test.txt", &format!("{line0}\n{line1}"), "txt");
+        let mut tab = TextTabState::new(doc, true);
+
+        let cfg = EditorRenderConfig {
+            theme: &theme,
+            i18n: I18n::new(ndd_config::UiLanguage::Chinese),
+            font_size: 16.0,
+            tab_width: 4,
+            replace_tab_with_spaces: false,
+            auto_indent: true,
+            auto_close_brackets: false,
+            enable_autocomplete: false,
+            word_wrap: false,
+            show_spaces: false,
+            show_eol: false,
+            show_indent_guide: false,
+            show_web_addr: false,
+            allow_keyboard_input: true,
+            pane_id: "test_drag",
+        };
+
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(1200.0, 400.0));
+        let mut text_origin_x = 0.0_f32;
+        let mut row0_y = 0.0_f32;
+        let mut line_h = 0.0_f32;
+
+        // Warm-up frames to populate the cached Galleys and learn exact canvas origin.
+        for frame_i in 0..2 {
+            let raw = egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(frame_i as f64 * 0.016),
+                ..Default::default()
+            };
+            let _ = ctx.run(raw, |ctx| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ctx, |ui| {
+                        let font_id = FontId::monospace(cfg.font_size);
+                        let char_w = ui.fonts(|f| f.glyph_width(&font_id, 'M')).max(6.0);
+                        let gutter_w = 18.0 + (3.0 * char_w + 14.0) + 4.0 + 16.0 + 6.0;
+                        text_origin_x = ui.min_rect().left() + gutter_w + 8.0;
+                        row0_y = ui.min_rect().top();
+                        line_h = (cfg.font_size * 1.45).round().max(16.0);
+                        render_code_editor(
+                            ui,
+                            &mut tab,
+                            &cfg,
+                            &syntax,
+                            &catalog,
+                            &mut macro_rec,
+                            &mut clipboard_fallback,
+                        );
+                    });
+            });
+        }
+
+        // Read the exact rendered glyph X boundaries from the cached Galley for line 0.
+        let cached0 = tab
+            .galley_cache
+            .get(&(0, 0))
+            .expect("line 0 galley must be cached")
+            .clone();
+        // Verify proportional non-uniform glyph widths were genuinely exercised ("iiiiii" < "WWWWW").
+        let i_run_w = cached0.char_x[6] - cached0.char_x[0];
+        let w_run_w = cached0.char_x[12] - cached0.char_x[7];
+        assert!(
+            i_run_w < w_run_w,
+            "expected proportional Ubuntu-Light metrics so 'iiiiii' ({i_run_w}) < 'WWWWW' ({w_run_w})"
+        );
+        // Changing pixels_per_point must invalidate CachedGalley::matches.
+        assert!(!cached0.matches(
+            theme.id,
+            cfg.font_size.to_bits(),
+            (ctx.pixels_per_point() * 1.5).to_bits(),
+            cfg.show_spaces,
+            cfg.tab_width,
+            0,
+            Some(cached0.chunk_char_len),
+        ));
+        let target = "方法设计必须坚";
+        let byte_start = line0.find(target).unwrap();
+        let char_start = line0[..byte_start].chars().count();
+        let char_end = char_start + target.chars().count();
+        let start_x = text_origin_x + cached0.char_x[char_start] + 0.5;
+        let end_x = text_origin_x + cached0.char_x[char_end] - 0.5;
+        let click_y = row0_y + line_h * 0.5;
+
+        // Simulate pointer press at start of "方法设计必须坚", drag to end, and release.
+        let drag_frames = [
+            (
+                1.0,
+                vec![
+                    Event::PointerMoved(pos2(start_x, click_y)),
+                    Event::PointerButton {
+                        pos: pos2(start_x, click_y),
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: Modifiers::NONE,
+                    },
+                ],
+            ),
+            (1.05, vec![Event::PointerMoved(pos2(end_x, click_y))]),
+            (
+                1.1,
+                vec![Event::PointerButton {
+                    pos: pos2(end_x, click_y),
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: Modifiers::NONE,
+                }],
+            ),
+        ];
+        for (t, evs) in drag_frames {
+            let raw = egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(t),
+                events: evs,
+                ..Default::default()
+            };
+            let _ = ctx.run(raw, |ctx| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ctx, |ui| {
+                        render_code_editor(
+                            ui,
+                            &mut tab,
+                            &cfg,
+                            &syntax,
+                            &catalog,
+                            &mut macro_rec,
+                            &mut clipboard_fallback,
+                        );
+                    });
+            });
+        }
+
+        assert_eq!(
+            tab.doc.selected_text(),
+            target,
+            "dragging over rendered glyphs must select the exact substring with zero drift"
+        );
+
+        // Verify clicking left vs right half of '受' on line 1 snaps cleanly to before/after '受'.
+        let cached1 = tab
+            .galley_cache
+            .get(&(1, 0))
+            .expect("line 1 galley must be cached")
+            .clone();
+        let target_ch_idx = line1[..line1.find('受').unwrap()].chars().count();
+        let ch_x0 = text_origin_x + cached1.char_x[target_ch_idx];
+        let ch_x1 = text_origin_x + cached1.char_x[target_ch_idx + 1];
+        let line1_y = row0_y + line_h * 1.5;
+
+        for (frac, expected_col, t) in [
+            (0.25_f32, target_ch_idx, 2.0),
+            (0.75, target_ch_idx + 1, 3.0),
+        ] {
+            let click_pt = pos2(ch_x0 + (ch_x1 - ch_x0) * frac, line1_y);
+            for (dt, pressed) in [(0.0, true), (0.05, false)] {
+                let raw = egui::RawInput {
+                    screen_rect: Some(screen),
+                    time: Some(t + dt),
+                    events: vec![
+                        Event::PointerMoved(click_pt),
+                        Event::PointerButton {
+                            pos: click_pt,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: Modifiers::NONE,
+                        },
+                    ],
+                    ..Default::default()
+                };
+                let _ = ctx.run(raw, |ctx| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(ctx, |ui| {
+                            render_code_editor(
+                                ui,
+                                &mut tab,
+                                &cfg,
+                                &syntax,
+                                &catalog,
+                                &mut macro_rec,
+                                &mut clipboard_fallback,
+                            );
+                        });
+                });
+            }
+            assert_eq!(tab.doc.selection.head, Position::new(1, expected_col));
+        }
     }
 }
