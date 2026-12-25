@@ -26,8 +26,10 @@ if ([string]::IsNullOrWhiteSpace($OutDir)) {
 if (-not (Test-Path $BinPath)) {
     throw "Release binary not found at $BinPath. Build it first with: cargo build --release --bin notepad-rs"
 }
+$BinPath = (Resolve-Path $BinPath).Path
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$OutDir = (Resolve-Path $OutDir).Path
 
 # 1. Create Portable ZIP bundle
 $StageName = "notepad-rs-$CleanVersion-windows-$Arch-portable"
@@ -51,6 +53,7 @@ Write-Host "Built portable ZIP: $ZipPath"
 if (-not $SkipInstaller -and $Arch -eq "x64") {
     $IconPath = Join-Path $OutDir "notepad-rs.ico"
     python (Join-Path $RootDir "packaging\generate_icon.py") --ico $IconPath
+    if ($LASTEXITCODE -ne 0) { throw "Icon generation failed with exit code $LASTEXITCODE" }
 
     $Iscc = Get-Command iscc -ErrorAction SilentlyContinue
     if (-not $Iscc) {
