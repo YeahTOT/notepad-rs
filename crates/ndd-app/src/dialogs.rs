@@ -3043,7 +3043,7 @@ fn render_about_dialog(ctx: &Context, open_flag: &mut bool, tr: I18n) {
         .default_width(440.0)
         .resizable(false)
         .show(ctx, |ui| {
-            ui.heading("NotepadRS v0.1.0");
+            ui.heading(format!("NotepadRS v{CURRENT_VERSION}"));
             if tr.is_zh() {
                 ui.label(
                     "基于纯 Rust 打造的跨平台 Notepad--（cxasm/notepad--）1:1 复刻版文本编辑器。",

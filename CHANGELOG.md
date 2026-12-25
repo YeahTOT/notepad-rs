@@ -2,6 +2,16 @@
 
 All notable changes to **NotepadRS** (`notepad-rs`) are documented in this file.
 
+## [0.1.1] - 2026-12-25
+
+### Added
+- **Cross-Platform Auto-Updater**: Silent startup GitHub Releases check (12-hour interval, configurable & toggleable OFF in **Preferences → Software Updates**, update banner, and Update dialog), manual **Help → Check for Updates...**, live progress bar & cancellation, strict `SHA256SUMS.txt` integrity verification, skip-version memory, and one-click installer launch.
+- **Official Product Website**: Responsive bilingual (ZH/EN) static landing page deployed to GitHub Pages (`https://yeahtot.github.io/notepad-rs/`) with OS auto-detection and live GitHub Releases synchronization.
+- **Windows Embedded PE Icon**: Pure-Rust `build.rs` embeds multi-resolution (16–256px) anti-aliased Win32 `RT_ICON` / `RT_GROUP_ICON` resources directly into `notepad-rs.exe`, plus explicit `notepad-rs.ico` binding in Inno Setup shortcuts and Explorer context menus.
+
+### Changed
+- Unified application display name to **NotepadRS** across UI chrome, dialogs, i18n, and installers.
+
 ## [0.1.0] - 2026-12-25
 
 ### Added

@@ -2,7 +2,7 @@
 ; Compiled via: iscc /DMyAppVersion=0.1.0 /DBinPath=..\..\target\release\notepad-rs.exe /DIconPath=..\..\dist\notepad-rs.ico /DOutDir=..\..\dist packaging\windows\notepad-rs.iss
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.0"
+  #define MyAppVersion "0.1.1"
 #endif
 #ifndef BinPath
   #define BinPath "..\..\target\release\notepad-rs.exe"

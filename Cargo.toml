@@ -14,12 +14,12 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 rust-version = "1.80"
 license = "GPL-3.0-or-later"
 authors = ["NotepadRS Contributors"]
-repository = "https://github.com/cxasm/notepad--"
+repository = "https://github.com/YeahTOT/notepad-rs"
 keywords = ["editor", "notepad", "text-editor", "diff", "hex-editor"]
 categories = ["text-editors", "gui"]
 

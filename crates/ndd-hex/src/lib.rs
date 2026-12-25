@@ -333,12 +333,14 @@ impl HexDocument {
 /// Parse space-separated hex string (e.g. `"4D 5A 90 00"` or `"4d5a"`) into bytes.
 pub fn parse_hex_pattern(input: &str) -> Result<Vec<u8>, HexError> {
     let cleaned: String = input.chars().filter(|c| !c.is_whitespace()).collect();
-    if cleaned.is_empty() || (cleaned.len() & 1) != 0 {
+    let bytes = cleaned.as_bytes();
+    if bytes.is_empty() || (bytes.len() & 1) != 0 {
         return Err(HexError::InvalidHex(input.to_owned()));
     }
-    let mut out = Vec::with_capacity(cleaned.len() / 2);
-    for chunk in cleaned.as_bytes().chunks_exact(2) {
-        let s = std::str::from_utf8(chunk).map_err(|_| HexError::InvalidHex(input.to_owned()))?;
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    for idx in (0..bytes.len()).step_by(2) {
+        let s = std::str::from_utf8(&bytes[idx..idx + 2])
+            .map_err(|_| HexError::InvalidHex(input.to_owned()))?;
         let b = u8::from_str_radix(s, 16).map_err(|_| HexError::InvalidHex(input.to_owned()))?;
         out.push(b);
     }

@@ -5,7 +5,7 @@
   .\packaging\windows\package-windows.ps1 -Version 0.1.0 -Arch x64
 #>
 param(
-    [string]$Version = "0.1.0",
+    [string]$Version = "0.1.1",
     [string]$Arch = "x64",
     [string]$BinPath = "",
     [string]$OutDir = "",
