@@ -27,7 +27,7 @@ LicenseFile=..\..\LICENSE
 OutputDir={#OutDir}
 OutputBaseFilename=notepad-rs-{#MyAppVersion}-windows-x64-setup
 SetupIconFile={#IconPath}
-UninstallDisplayIcon={app}\notepad-rs.exe
+UninstallDisplayIcon={app}\notepad-rs.ico
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -45,25 +45,26 @@ Name: "addtopath"; Description: "Add NotepadRS to user PATH"; GroupDescription: 
 
 [Files]
 Source: "{#BinPath}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#IconPath}"; DestDir: "{app}"; DestName: "notepad-rs.ico"; Flags: ignoreversion
 Source: "..\..\plugins\examples\*.lua"; DestDir: "{app}\plugins\examples"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\README_EN.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\NotepadRS"; Filename: "{app}\notepad-rs.exe"
+Name: "{group}\NotepadRS"; Filename: "{app}\notepad-rs.exe"; IconFilename: "{app}\notepad-rs.ico"
 Name: "{group}\{cm:UninstallProgram,NotepadRS}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\NotepadRS"; Filename: "{app}\notepad-rs.exe"; Tasks: desktopicon
+Name: "{autodesktop}\NotepadRS"; Filename: "{app}\notepad-rs.exe"; IconFilename: "{app}\notepad-rs.ico"; Tasks: desktopicon
 
 [Registry]
 ; Explorer right-click context menu for any file (current user HKCU works without admin too)
 Root: HKCU; Subkey: "Software\Classes\*\shell\NotepadRS"; ValueType: string; ValueName: ""; ValueData: "Open with NotepadRS"; Tasks: contextmenu; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\*\shell\NotepadRS"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\notepad-rs.exe"; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\*\shell\NotepadRS"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\notepad-rs.ico"; Tasks: contextmenu
 Root: HKCU; Subkey: "Software\Classes\*\shell\NotepadRS\command"; ValueType: string; ValueName: ""; ValueData: """{app}\notepad-rs.exe"" ""%1"""; Tasks: contextmenu
 
 ; Explorer right-click context menu for folders (open as Workspace Explorer)
 Root: HKCU; Subkey: "Software\Classes\Directory\shell\NotepadRS"; ValueType: string; ValueName: ""; ValueData: "Open Folder in NotepadRS"; Tasks: contextmenu; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\Directory\shell\NotepadRS"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\notepad-rs.exe"; Tasks: contextmenu
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\NotepadRS"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\notepad-rs.ico"; Tasks: contextmenu
 Root: HKCU; Subkey: "Software\Classes\Directory\shell\NotepadRS\command"; ValueType: string; ValueName: ""; ValueData: """{app}\notepad-rs.exe"" --folder ""%1"""; Tasks: contextmenu
 
 [Run]
