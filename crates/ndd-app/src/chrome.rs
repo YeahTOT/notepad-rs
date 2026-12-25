@@ -1281,7 +1281,7 @@ impl NotepadApp {
             .frame(
                 egui::Frame::NONE
                     .fill(to_color32(p.toolbar_bg))
-                    .stroke(Stroke::new(0.5, to_color32(p.border)))
+                    .stroke(Stroke::new(0.5_f32, to_color32(p.border)))
                     .inner_margin(egui::Margin::symmetric(8, 4)),
             )
             .show(ctx, |ui| {
@@ -1759,7 +1759,7 @@ impl NotepadApp {
             .frame(
                 egui::Frame::NONE
                     .fill(to_color32(p.panel_bg))
-                    .stroke(Stroke::new(0.5, to_color32(p.border)))
+                    .stroke(Stroke::new(0.5_f32, to_color32(p.border)))
                     .inner_margin(egui::Margin::symmetric(6, 3)),
             )
             .show(ctx, |ui| {
@@ -1790,9 +1790,9 @@ impl NotepadApp {
                                     to_color32(p.toolbar_bg)
                                 };
                                 let stroke = if is_active || is_dragging {
-                                    Stroke::new(1.2, to_color32(p.accent))
+                                    Stroke::new(1.2_f32, to_color32(p.accent))
                                 } else {
-                                    Stroke::new(0.8, to_color32(p.border))
+                                    Stroke::new(0.8_f32, to_color32(p.border))
                                 };
 
                                 let frame_resp = egui::Frame::NONE
@@ -2092,7 +2092,7 @@ impl NotepadApp {
             .frame(
                 egui::Frame::NONE
                     .fill(to_color32(p.panel_bg))
-                    .stroke(Stroke::new(0.5, to_color32(p.border)))
+                    .stroke(Stroke::new(0.5_f32, to_color32(p.border)))
                     .inner_margin(egui::Margin::symmetric(10, 4)),
             )
             .show(ctx, |ui| {

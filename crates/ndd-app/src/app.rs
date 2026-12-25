@@ -304,7 +304,7 @@ impl NotepadApp {
             .frame(
                 egui::Frame::NONE
                     .fill(to_color32(p.toolbar_bg))
-                    .stroke(Stroke::new(1.0, to_color32(p.accent)))
+                    .stroke(Stroke::new(1.0_f32, to_color32(p.accent)))
                     .inner_margin(egui::Margin::symmetric(12, 5)),
             )
             .show(ctx, |ui| {
@@ -610,7 +610,7 @@ impl NotepadApp {
                 let mut do_ignore = false;
                 egui::Frame::NONE
                     .fill(to_color32(p.toolbar_bg))
-                    .stroke(Stroke::new(1.0, to_color32(p.modified_bar)))
+                    .stroke(Stroke::new(1.0_f32, to_color32(p.modified_bar)))
                     .inner_margin(egui::Margin::symmetric(10, 5))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
@@ -975,9 +975,9 @@ impl eframe::App for NotepadApp {
                                 pane1_size,
                                 egui::Layout::top_down(egui::Align::Min),
                                 |ui| {
-                                    egui::Frame::NONE
-                                        .stroke(Stroke::new(1.0, s1))
-                                        .show(ui, |ui| {
+                                    egui::Frame::NONE.stroke(Stroke::new(1.0_f32, s1)).show(
+                                        ui,
+                                        |ui| {
                                             let (ee, va, clicked) = this.render_workspace_pane(
                                                 ui,
                                                 primary_idx,
@@ -994,7 +994,8 @@ impl eframe::App for NotepadApp {
                                             for v in va {
                                                 all_view_actions.push((primary_idx, v));
                                             }
-                                        });
+                                        },
+                                    );
                                 },
                             );
 
@@ -1006,9 +1007,9 @@ impl eframe::App for NotepadApp {
                                 pane2_size,
                                 egui::Layout::top_down(egui::Align::Min),
                                 |ui| {
-                                    egui::Frame::NONE
-                                        .stroke(Stroke::new(1.0, s2))
-                                        .show(ui, |ui| {
+                                    egui::Frame::NONE.stroke(Stroke::new(1.0_f32, s2)).show(
+                                        ui,
+                                        |ui| {
                                             egui::Frame::NONE
                                                 .fill(panel_bg)
                                                 .inner_margin(egui::Margin::symmetric(8, 3))
@@ -1081,7 +1082,8 @@ impl eframe::App for NotepadApp {
                                             for v in va {
                                                 all_view_actions.push((secondary_idx, v));
                                             }
-                                        });
+                                        },
+                                    );
                                 },
                             );
                         };

@@ -278,7 +278,7 @@ pub fn render_markdown_preview(
                     MarkdownBlock::CodeBlock { language, code } => {
                         egui::Frame::NONE
                             .fill(to_color32(p.gutter_bg))
-                            .stroke(Stroke::new(1.0, to_color32(p.border)))
+                            .stroke(Stroke::new(1.0_f32, to_color32(p.border)))
                             .corner_radius(CornerRadius::same(6))
                             .inner_margin(egui::Margin::same(8))
                             .show(ui, |ui| {

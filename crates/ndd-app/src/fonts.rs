@@ -154,23 +154,23 @@ pub fn apply_theme_visuals(ctx: &egui::Context, theme: &Theme) {
     visuals.extreme_bg_color = bg;
     visuals.faint_bg_color = toolbar_bg;
     visuals.override_text_color = Some(fg);
-    visuals.window_stroke = Stroke::new(1.0, border);
+    visuals.window_stroke = Stroke::new(1.0_f32, border);
     visuals.window_corner_radius = CornerRadius::same(8);
     visuals.menu_corner_radius = CornerRadius::same(6);
 
     visuals.selection.bg_fill = to_color32(p.selection_bg);
-    visuals.selection.stroke = Stroke::new(1.0, accent);
+    visuals.selection.stroke = Stroke::new(1.0_f32, accent);
     visuals.hyperlink_color = to_color32(p.url_fg);
 
     visuals.widgets.noninteractive.bg_fill = panel_bg;
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, border);
-    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, fg);
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, border);
+    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, fg);
     visuals.widgets.noninteractive.corner_radius = CornerRadius::same(5);
 
     visuals.widgets.inactive.bg_fill = toolbar_bg;
     visuals.widgets.inactive.weak_bg_fill = toolbar_bg;
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, border);
-    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, fg);
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, border);
+    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, fg);
     visuals.widgets.inactive.corner_radius = CornerRadius::same(5);
 
     let hover_bg = if p.is_dark {
@@ -188,13 +188,13 @@ pub fn apply_theme_visuals(ctx: &egui::Context, theme: &Theme) {
     };
     visuals.widgets.hovered.bg_fill = hover_bg;
     visuals.widgets.hovered.weak_bg_fill = hover_bg;
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, accent);
-    visuals.widgets.hovered.fg_stroke = Stroke::new(1.2, fg);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, accent);
+    visuals.widgets.hovered.fg_stroke = Stroke::new(1.2_f32, fg);
     visuals.widgets.hovered.corner_radius = CornerRadius::same(5);
 
     visuals.widgets.active.bg_fill = to_color32_alpha(p.accent, 60);
-    visuals.widgets.active.bg_stroke = Stroke::new(1.2, accent);
-    visuals.widgets.active.fg_stroke = Stroke::new(1.5, fg);
+    visuals.widgets.active.bg_stroke = Stroke::new(1.2_f32, accent);
+    visuals.widgets.active.fg_stroke = Stroke::new(1.5_f32, fg);
     visuals.widgets.active.corner_radius = CornerRadius::same(5);
 
     let mut style = (*ctx.style()).clone();
