@@ -492,6 +492,7 @@ pub fn render_search_results_panel(
         .id_salt("search_results_dock_scroll")
         .auto_shrink([false, false])
         .show_rows(ui, row_height, rows.len(), |ui, row_range| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             for row in &rows[row_range] {
                 match *row {
                     SearchDockRow::GroupHeader {
