@@ -1,0 +1,12 @@
+/target
+Cargo.lock
+**/*.rs.bk
+*.pdb
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+/.idea
+/.vscode
+/screenshots/*.png
+!/docs/screenshots/*.png

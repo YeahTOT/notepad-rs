@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes to **Notepad-- RS** (`notepad-rs`) are documented in this file.
+
+## [0.1.0] - 2026-12-25
+
+### Added
+- **Workspace Architecture**: Clean 10-crate Rust workspace (`ndd-core`, `ndd-search`, `ndd-syntax`, `ndd-bigfile`, `ndd-hex`, `ndd-diff`, `ndd-tools`, `ndd-plugin`, `ndd-config`, `ndd-app`).
+- **Core Text Editor (`ndd-core` & `ndd-app`)**:
+  - `ropey::Rope`-backed virtualized editor canvas with CJK/Monospace auto font loading.
+  - Line numbers, bookmark gutter (10 bookmark operations), line change-history bars, multi-level code folding (`Alt+1..8` / `Alt+Shift+1..8`), indent guides, visible whitespace/EOL badges, bracket matching, smart word highlighting, 5-color mark styles, clickable URLs, and `tail -f` live file monitoring.
+  - Complete Edit suite: 6 blank operations, 8 case conversions, 15 line operations, line/block commenting, rectangular column selection, Column Block Editor (`Alt+X`), JSON/XML/JS formatters & minifiers, and Macro Recorder/Multi-Run/Save.
+  - Full encoding detection & conversion (12 encodings) and EOL conversion (`CRLF` / `LF` / `CR`).
+- **Search & Replace (`ndd-search`)**:
+  - 4-tab floating window (Find / Replace / Find in Files / Mark) supporting Normal, Extended, and Regex (`$1` capture replacement) modes.
+  - Rayon parallel Directory Search & Replace with skip dirs, extension/regex filters, binary/hidden skip, and size limits.
+  - Multi-keyword Batch Find / Replace / Mark with import/export and swap.
+- **Syntax & Themes (`ndd-syntax`)**:
+  - 65+ languages matching Notepad--'s A–Z language menu, custom extension bindings, and user-defined languages.
+  - All 18 Notepad-- built-in themes with live preview and TOML import/export.
+- **Big Files & Hex (`ndd-bigfile`, `ndd-hex`)**:
+  - Tiered file open modes (Normal, 1 MB `mmap` block-indexed, Super-Big streaming, Huge-Line chunked, Hex).
+  - Big File streaming encoding converter & regex replacer + Universal Text Processor (18+ transforms).
+  - Interactive 16-byte Hex + ASCII editor with byte-level patching, undo/redo, search, and binary range comparison.
+- **Compare Suite (`ndd-diff`)**:
+  - Side-by-side File Compare with inline character-level highlights, Left ↔ Right hunk sync, compare rules, paste-to-compare, and visual diff minimap.
+  - Recursive Directory Compare with filename regex filter, status filters, copy sync, and unique-file deletion.
+- **Tools, Plugins & Config (`ndd-tools`, `ndd-plugin`, `ndd-config`)**:
+  - MD4/MD5/SHA-1/SHA-256/SHA3-256/Keccak-256 calculator, Base64/URL tool, Batch Encoding Converter, Batch File Renamer with preview, and Live Markdown Preview.
+  - Embedded Lua 5.4 plugin runtime (`mlua`) with Plugin Manager, scratch Lua console, and 4 bundled example plugins.
+  - TOML config persistence, session/crash recovery, 45+ customizable shortcuts with conflict checks, and Chinese / English / Russian i18n.

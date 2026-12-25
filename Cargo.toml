@@ -1,0 +1,86 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/ndd-core",
+    "crates/ndd-search",
+    "crates/ndd-syntax",
+    "crates/ndd-bigfile",
+    "crates/ndd-hex",
+    "crates/ndd-diff",
+    "crates/ndd-tools",
+    "crates/ndd-plugin",
+    "crates/ndd-config",
+    "crates/ndd-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "GPL-3.0-or-later"
+authors = ["Notepad-- RS Contributors"]
+repository = "https://github.com/cxasm/notepad--"
+keywords = ["editor", "notepad", "text-editor", "diff", "hex-editor"]
+categories = ["text-editors", "gui"]
+
+[workspace.dependencies]
+ndd-core = { path = "crates/ndd-core" }
+ndd-search = { path = "crates/ndd-search" }
+ndd-syntax = { path = "crates/ndd-syntax" }
+ndd-bigfile = { path = "crates/ndd-bigfile" }
+ndd-hex = { path = "crates/ndd-hex" }
+ndd-diff = { path = "crates/ndd-diff" }
+ndd-tools = { path = "crates/ndd-tools" }
+ndd-plugin = { path = "crates/ndd-plugin" }
+ndd-config = { path = "crates/ndd-config" }
+
+anyhow = "1.0"
+arboard = "3.4"
+base64 = "0.22"
+chardetng = "0.1"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.5", features = ["derive"] }
+dirs = "5.0"
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+egui = "0.31"
+egui_extras = "0.31"
+encoding_rs = "0.8"
+env_logger = "0.11"
+fontdb = "0.23"
+hex = "0.4"
+log = "0.4"
+md-5 = "0.10"
+md4 = "0.10"
+memchr = "2.7"
+memmap2 = "0.9"
+mlua = { version = "0.10", features = ["lua54", "vendored", "send"] }
+notify = "6.1"
+pulldown-cmark = "0.12"
+quick-xml = "0.37"
+rayon = "1.10"
+regex = "1.11"
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
+ropey = "1.6"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha1 = "0.10"
+sha2 = "0.10"
+sha3 = "0.10"
+similar = { version = "2.7", features = ["inline", "unicode"] }
+syntect = { version = "5.2", default-features = false, features = ["default-fancy"] }
+tempfile = "3.14"
+thiserror = "2.0"
+toml = "0.8"
+walkdir = "2.5"
+
+[workspace.lints.rust]
+unsafe_code = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

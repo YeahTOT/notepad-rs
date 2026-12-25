@@ -1,0 +1,38 @@
+[package]
+name = "ndd-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "notepad-rs"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+arboard.workspace = true
+chrono.workspace = true
+clap.workspace = true
+eframe.workspace = true
+egui.workspace = true
+egui_extras.workspace = true
+env_logger.workspace = true
+fontdb.workspace = true
+log.workspace = true
+ndd-bigfile.workspace = true
+ndd-config.workspace = true
+ndd-core.workspace = true
+ndd-diff.workspace = true
+ndd-hex.workspace = true
+ndd-plugin.workspace = true
+ndd-search.workspace = true
+ndd-syntax.workspace = true
+ndd-tools.workspace = true
+notify.workspace = true
+regex.workspace = true
+rfd.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

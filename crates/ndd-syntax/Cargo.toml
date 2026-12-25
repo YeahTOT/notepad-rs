@@ -1,0 +1,15 @@
+[package]
+name = "ndd-syntax"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ndd-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+syntect.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

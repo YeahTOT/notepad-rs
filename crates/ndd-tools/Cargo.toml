@@ -1,0 +1,26 @@
+[package]
+name = "ndd-tools"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+base64.workspace = true
+hex.workspace = true
+md-5.workspace = true
+md4.workspace = true
+ndd-core.workspace = true
+pulldown-cmark.workspace = true
+regex.workspace = true
+serde.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+sha3.workspace = true
+thiserror.workspace = true
+walkdir.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
