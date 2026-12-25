@@ -1,4 +1,4 @@
-//! Execution methods for all Notepad-- RS actions: file I/O, tiered big-file opening,
+//! Execution methods for all NotepadRS actions: file I/O, tiered big-file opening,
 //! hex & compare tabs, search/replace/batch/dir-find, macros, Lua plugins, folding,
 //! commenting, encoding conversion, clipboard, and dialog command dispatch.
 

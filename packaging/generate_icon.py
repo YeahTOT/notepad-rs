@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate deterministic Notepad-- RS application icons for Linux (.png),
+"""Generate deterministic NotepadRS application icons for Linux (.png),
 Windows (.ico), and macOS (.iconset -> iconutil .icns) with zero binary blobs in git.
 Requires Python 3 standard library only for PNG/ICO generation (no external deps needed)."""
 
@@ -110,7 +110,7 @@ def write_iconset(dir_path: str) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Generate Notepad-- RS icons")
+    parser = argparse.ArgumentParser(description="Generate NotepadRS icons")
     parser.add_argument("--png", help="Output PNG path")
     parser.add_argument("--size", type=int, default=256, help="PNG size (default 256)")
     parser.add_argument("--ico", help="Output Windows .ico path")

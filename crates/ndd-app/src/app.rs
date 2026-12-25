@@ -445,9 +445,9 @@ impl NotepadApp {
                 .file_path()
                 .map(|p| p.display().to_string())
                 .unwrap_or_else(|| tab.title_localized(tr));
-            format!("{dirty}{path_part} — Notepad-- RS")
+            format!("{dirty}{path_part} — NotepadRS")
         } else {
-            "Notepad-- RS".into()
+            "NotepadRS".into()
         };
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
     }

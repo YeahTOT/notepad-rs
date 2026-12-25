@@ -2742,13 +2742,13 @@ fn render_about_dialog(ctx: &Context, open_flag: &mut bool, tr: I18n) {
         return;
     }
     let mut open = *open_flag;
-    Window::new(tr.pick("关于 Notepad-- RS", "About Notepad-- RS"))
+    Window::new(tr.pick("关于 NotepadRS", "About NotepadRS"))
         .id(Id::new("dlg_about"))
         .open(&mut open)
         .default_width(440.0)
         .resizable(false)
         .show(ctx, |ui| {
-            ui.heading("Notepad-- RS (ndd-rs) v0.1.0");
+            ui.heading("NotepadRS v0.1.0");
             if tr.is_zh() {
                 ui.label(
                     "基于纯 Rust 打造的跨平台 Notepad--（cxasm/notepad--）1:1 复刻版文本编辑器。",

@@ -482,7 +482,7 @@ mod tests {
 
     #[test]
     fn roundtrip_utf8_bom_and_utf16() {
-        let sample = "你好，Notepad-- RS!\nLine 2";
+        let sample = "你好，NotepadRS!\nLine 2";
         for enc in [
             TextEncoding::Utf8,
             TextEncoding::Utf8Bom,

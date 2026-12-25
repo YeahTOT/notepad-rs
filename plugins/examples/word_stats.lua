@@ -4,7 +4,7 @@ function plugin_info()
         id = "word_stats",
         name = "Document Statistics",
         version = "1.0.0",
-        author = "Notepad-- RS",
+        author = "NotepadRS",
         comment = "Compute line, word, byte, non-empty line, and character frequency statistics",
         actions = {
             { id = "summary", label = "Show Document Statistics Report" }

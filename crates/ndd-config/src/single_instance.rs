@@ -1,5 +1,5 @@
 //! Cross-platform Single-Instance IPC so opening files from a shell or file manager
-//! forwards paths to an already-running Notepad-- RS window instead of spawning duplicates.
+//! forwards paths to an already-running NotepadRS window instead of spawning duplicates.
 //! - Unix (Linux/macOS): Unix domain socket (`~/.config/notepad-rs/notepad-rs.sock`)
 //! - Windows: loopback TCP listener (`127.0.0.1:0`) with port recorded in `instance.lock`
 

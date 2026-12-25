@@ -4,7 +4,7 @@ function plugin_info()
         id = "cpp_format",
         name = "C/C++ Formatter",
         version = "1.0.0",
-        author = "Notepad-- RS",
+        author = "NotepadRS",
         comment = "Auto-indent C/C++/Rust/Java/JS brace blocks cleanly",
         actions = {
             { id = "indent_4", label = "Format Brace Indent (4 spaces)" },

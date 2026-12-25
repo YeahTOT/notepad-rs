@@ -4,7 +4,7 @@ function plugin_info()
         id = "line_filter",
         name = "Line Filter Tools",
         version = "1.0.0",
-        author = "Notepad-- RS",
+        author = "NotepadRS",
         comment = "Extract non-empty, comment, or error/warn log lines into a new tab",
         actions = {
             { id = "extract_errors", label = "Extract ERROR/WARN Lines to New Tab" },

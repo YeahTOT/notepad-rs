@@ -1,6 +1,6 @@
-# Contributing to Notepad-- RS
+# Contributing to NotepadRS
 
-Thank you for your interest in contributing to **Notepad-- RS**!
+Thank you for your interest in contributing to **NotepadRS**!
 
 ## Development Workflow
 

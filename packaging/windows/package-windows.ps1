@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Build Windows portable ZIP and Inno Setup installer (.exe) for Notepad-- RS.
+  Build Windows portable ZIP and Inno Setup installer (.exe) for NotepadRS.
 .EXAMPLE
   .\packaging\windows\package-windows.ps1 -Version 0.1.0 -Arch x64
 #>

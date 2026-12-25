@@ -205,7 +205,7 @@ pub fn apply_theme_visuals(ctx: &egui::Context, theme: &Theme) {
     ctx.set_style(style);
 }
 
-/// Generate a crisp 64x64 RGBA window icon for Notepad-- RS.
+/// Generate a crisp 64x64 RGBA window icon for NotepadRS.
 pub fn build_app_icon() -> egui::IconData {
     let size = 64usize;
     let mut rgba = vec![0u8; size * size * 4];

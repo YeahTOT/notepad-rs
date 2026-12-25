@@ -492,7 +492,7 @@ fn zh(key: &'static str) -> &'static str {
         "settings.ui_lang" => "界面语言",
         "plugin.manager" => "插件管理器...",
         "plugin.reload" => "重新加载插件",
-        "help.about" => "关于 Notepad-- RS",
+        "help.about" => "关于 NotepadRS",
         _ => en(key),
     }
 }
@@ -601,7 +601,7 @@ fn en(key: &'static str) -> &'static str {
         "settings.ui_lang" => "Interface Language",
         "plugin.manager" => "Plugin Manager...",
         "plugin.reload" => "Reload Plugins",
-        "help.about" => "About Notepad-- RS",
+        "help.about" => "About NotepadRS",
         _ => key,
     }
 }
@@ -710,7 +710,7 @@ fn ru(key: &'static str) -> &'static str {
         "settings.ui_lang" => "Язык интерфейса",
         "plugin.manager" => "Менеджер плагинов...",
         "plugin.reload" => "Перезагрузить плагины",
-        "help.about" => "О программе Notepad-- RS",
+        "help.about" => "О программе NotepadRS",
         _ => en(key),
     }
 }
@@ -726,7 +726,7 @@ fn ru_from_en(en_text: &str) -> Option<&'static str> {
         "/path/to/search" => "/путь/для/поиска",
         "0x100 or dec" => "0x100 или дес.",
         "4D 5A or text" => "4D 5A или текст",
-        "About Notepad-- RS" => "О программе Notepad-- RS",
+        "About NotepadRS" => "О программе NotepadRS",
         "Action" => "Действие",
         "Actions" => "Действия",
         "Add Block Comment  (Ctrl+K)" => "Добавить блочный комментарий  (Ctrl+K)",

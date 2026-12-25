@@ -20,7 +20,7 @@ mkdir -p "${OUT_DIR}"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "${STAGE}"' EXIT
 
-APP_NAME="Notepad-- RS.app"
+APP_NAME="NotepadRS.app"
 DMG_ROOT="${STAGE}/dmg"
 APP_DIR="${DMG_ROOT}/${APP_NAME}"
 
@@ -50,7 +50,7 @@ ln -s /Applications "${DMG_ROOT}/Applications"
 DMG_PATH="${OUT_DIR}/notepad-rs-${VERSION_CLEAN}-macos-${ARCH}.dmg"
 rm -f "${DMG_PATH}"
 hdiutil create \
-  -volname "Notepad-- RS ${VERSION_CLEAN}" \
+  -volname "NotepadRS ${VERSION_CLEAN}" \
   -srcfolder "${DMG_ROOT}" \
   -ov \
   -format UDZO \

@@ -4,7 +4,7 @@ function plugin_info()
         id = "table_helper",
         name = "CSV to Markdown Table",
         version = "1.0.0",
-        author = "Notepad-- RS",
+        author = "NotepadRS",
         comment = "Convert CSV text or selection into a formatted Markdown table",
         actions = {
             { id = "csv_to_md", label = "Convert CSV to Markdown Table" }

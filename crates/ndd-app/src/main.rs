@@ -1,4 +1,4 @@
-//! Notepad-- RS (`notepad-rs`) — Cross-platform Rust reimplementation of Notepad--.
+//! NotepadRS (`notepad-rs`) — Cross-platform Rust reimplementation of Notepad--.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod actions;
@@ -22,7 +22,7 @@ use std::path::PathBuf;
 #[command(
     name = "notepad-rs",
     version,
-    about = "Notepad-- RS: Cross-platform high-performance Rust text editor"
+    about = "NotepadRS: Cross-platform high-performance Rust text editor"
 )]
 pub struct CliArgs {
     /// Files to open on startup.
@@ -80,7 +80,7 @@ fn main() -> eframe::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     let cli = CliArgs::parse();
 
-    // Forward files to an already-running Notepad-- RS instance unless --clean or --new-window is set.
+    // Forward files to an already-running NotepadRS instance unless --clean or --new-window is set.
     if !cli.clean
         && !cli.new_window
         && cli.diff.is_none()
@@ -92,7 +92,7 @@ fn main() -> eframe::Result<()> {
     }
 
     let viewport = egui::ViewportBuilder::default()
-        .with_title("Notepad-- RS")
+        .with_title("NotepadRS")
         .with_inner_size([1380.0, 860.0])
         .with_min_inner_size([900.0, 560.0])
         .with_drag_and_drop(true)
@@ -104,7 +104,7 @@ fn main() -> eframe::Result<()> {
     };
 
     eframe::run_native(
-        "Notepad-- RS",
+        "NotepadRS",
         native_options,
         Box::new(move |cc| Ok(Box::new(app::NotepadApp::new(cc, cli)))),
     )

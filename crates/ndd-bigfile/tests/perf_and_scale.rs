@@ -1,4 +1,4 @@
-//! Scale & performance integration tests verifying Notepad-- RS handles large
+//! Scale & performance integration tests verifying NotepadRS handles large
 //! documents and multi-megabyte mmap files quickly with low memory overhead.
 
 use ndd_bigfile::{recommend_open_mode, BigFileReader, OpenMode};

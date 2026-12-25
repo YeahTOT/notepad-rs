@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to **Notepad-- RS** (`notepad-rs`) are documented in this file.
+All notable changes to **NotepadRS** (`notepad-rs`) are documented in this file.
 
 ## [0.1.0] - 2026-12-25
 

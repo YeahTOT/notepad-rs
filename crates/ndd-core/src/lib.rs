@@ -1,5 +1,5 @@
 //! Core text document, encoding, transformation, formatting, and macro engine
-//! for Notepad-- RS.
+//! for NotepadRS.
 
 pub mod document;
 pub mod encoding;

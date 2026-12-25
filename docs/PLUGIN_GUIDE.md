@@ -1,6 +1,6 @@
 # Lua Plugin Development Guide
 
-Notepad-- RS embeds a **Lua 5.4** runtime (`mlua`) so users and contributors can extend the editor with cross-platform scripts without compiling native dynamic libraries.
+NotepadRS embeds a **Lua 5.4** runtime (`mlua`) so users and contributors can extend the editor with cross-platform scripts without compiling native dynamic libraries.
 
 ## Plugin Discovery Locations
 

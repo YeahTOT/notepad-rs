@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Ubuntu/Debian .deb installer and portable .tar.gz for Notepad-- RS.
+# Build Ubuntu/Debian .deb installer and portable .tar.gz for NotepadRS.
 # Usage: ./packaging/linux/package-deb.sh [VERSION] [BINARY_PATH] [OUT_DIR]
 
 set -euo pipefail
@@ -51,10 +51,10 @@ Priority: optional
 Architecture: ${ARCH}
 Installed-Size: ${INSTALLED_KB}
 Depends: libc6, libgl1, libx11-6, libxcb1, libxkbcommon0, libfontconfig1
-Maintainer: Notepad-- RS Contributors <noreply@github.com>
+Maintainer: NotepadRS Contributors <noreply@github.com>
 Homepage: https://github.com/cxasm/notepad--
 Description: Cross-platform Rust text editor inspired by Notepad--
- Notepad-- RS is a fast, lightweight cross-platform text and code editor
+ NotepadRS is a fast, lightweight cross-platform text and code editor
  built in Rust featuring 65+ syntax highlighters, 18 themes, big-file mmap
  viewing, interactive Hex editing, side-by-side file/directory/binary diff,
  macros, and embedded Lua 5.4 plugins.

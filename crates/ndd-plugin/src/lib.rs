@@ -1,4 +1,4 @@
-//! Embedded Lua 5.4 plugin engine for Notepad-- RS.
+//! Embedded Lua 5.4 plugin engine for NotepadRS.
 //! Plugins are `.lua` scripts exposing `plugin_info()` and `run(ndd, action_id)`,
 //! giving full safe access to the active document, selection, lines, cursor,
 //! notifications, and new tab creation.

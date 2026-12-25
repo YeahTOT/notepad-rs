@@ -1,7 +1,7 @@
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=Notepad-- RS
+Name=NotepadRS
 GenericName=Text Editor
 GenericName[zh_CN]=跨平台文本与代码编辑器
 Comment=Cross-platform high-performance Rust text editor inspired by Notepad--

@@ -144,6 +144,6 @@ jobs:
       - name: Create GitHub Release & Upload Installers
         uses: softprops/action-gh-release@v2
         with:
-          name: "Notepad-- RS ${{ needs.resolve-version.outputs.version }}"
+          name: "NotepadRS ${{ needs.resolve-version.outputs.version }}"
           generate_release_notes: true
           files: release-assets/*

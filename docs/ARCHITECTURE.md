@@ -1,6 +1,6 @@
-# Notepad-- RS Architecture
+# NotepadRS Architecture
 
-Notepad-- RS is structured as a modular Cargo workspace of 10 crates so every editing, search, diff, big-file, hex, syntax, plugin, and configuration subsystem can be tested, benchmarked, and reused independently of the GUI layer.
+NotepadRS is structured as a modular Cargo workspace of 10 crates so every editing, search, diff, big-file, hex, syntax, plugin, and configuration subsystem can be tested, benchmarked, and reused independently of the GUI layer.
 
 ```mermaid
 flowchart LR

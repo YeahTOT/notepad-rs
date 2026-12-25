@@ -64,7 +64,7 @@ mod tests {
 
     #[test]
     fn base64_and_url_roundtrip() {
-        let s = "Hello 你好 Notepad-- RS!";
+        let s = "Hello 你好 NotepadRS!";
         let b64 = base64_encode(s);
         assert_eq!(base64_decode(&b64).unwrap(), s);
 
