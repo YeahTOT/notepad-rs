@@ -2,6 +2,17 @@
 
 All notable changes to **NotepadRS** (`notepad-rs`) are documented in this file.
 
+## [0.1.3] - 2026-12-25
+
+### Fixed
+- **CJK Selection, Search Highlight & Caret Alignment on Windows (#4, #5)**: Derive exact per-character X-offset tables (`char_x: Arc<[f32]>`) directly from `galley.rows[0].glyphs` (keyed by theme, font size, `pixels_per_point`, tab width, and visible whitespace) and align pointer hit-testing, drag/column/multi-cursor selections, search/mark highlights, brace matching, indent guides, and caret positioning so mixed CJK/ASCII lines never drift or clip half a glyph.
+
+### Changed
+- **Website & README**: Default the official website (`https://yeahtot.github.io/notepad-rs/`) to light theme and add an optional WeChat Pay token-sponsor section on both the website and repository READMEs.
+
+### Maintenance
+- **CJK Galley Alignment Regression Tests (#5)**: Added 3 unit and headless editor tests covering non-2x CJK glyph advances, tabs/visible whitespace/gapped syntax spans, zero-width characters, and headless drag selection.
+
 ## [0.1.2] - 2026-12-25
 
 ### Fixed
