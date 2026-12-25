@@ -390,7 +390,20 @@ pub fn render_code_editor(
                     } else {
                         CursorIcon::Text
                     };
-                    ui.ctx().set_cursor_icon(cursor_icon);
+                    let current_cursor = ui.ctx().output(|o| o.cursor_icon);
+                    if !matches!(
+                        current_cursor,
+                        CursorIcon::ResizeVertical
+                            | CursorIcon::ResizeHorizontal
+                            | CursorIcon::ResizeNorth
+                            | CursorIcon::ResizeSouth
+                            | CursorIcon::ResizeEast
+                            | CursorIcon::ResizeWest
+                            | CursorIcon::ResizeNeSw
+                            | CursorIcon::ResizeNwSe
+                    ) {
+                        ui.ctx().set_cursor_icon(cursor_icon);
+                    }
                 }
             }
 
@@ -586,7 +599,7 @@ pub fn render_code_editor(
                         let gx = text_origin_x + col as f32 * char_width;
                         painter.line_segment(
                             [pos2(gx, row_y), pos2(gx, row_y + line_height)],
-                            Stroke::new(1.0, to_color32(p.indent_guide)),
+                            Stroke::new(1.0_f32, to_color32(p.indent_guide)),
                         );
                         col += step;
                     }
@@ -789,7 +802,7 @@ pub fn render_code_editor(
                                 pos2(x0, row_y + line_height - 2.0),
                                 pos2(x1, row_y + line_height - 2.0),
                             ],
-                            Stroke::new(1.0, to_color32(p.url_fg)),
+                            Stroke::new(1.0_f32, to_color32(p.url_fg)),
                         );
                     }
                 }
@@ -808,7 +821,7 @@ pub fn render_code_editor(
                         painter.rect_stroke(
                             pill,
                             CornerRadius::same(3),
-                            Stroke::new(0.8, to_color32(p.whitespace)),
+                            Stroke::new(0.8_f32, to_color32(p.whitespace)),
                             egui::StrokeKind::Inside,
                         );
                         painter.text(
@@ -909,7 +922,7 @@ pub fn render_code_editor(
                                     pos2(caret_x + 2.0, row_y + line_height - 2.0),
                                     pos2(caret_x + pre_w + 2.0, row_y + line_height - 2.0),
                                 ],
-                                Stroke::new(1.5, to_color32(p.accent)),
+                                Stroke::new(1.5_f32, to_color32(p.accent)),
                             );
                             c_rect = Rect::from_min_size(
                                 pos2(caret_x + pre_w + 2.0, row_y),
@@ -932,7 +945,7 @@ pub fn render_code_editor(
                                 pos2(draw_x, row_y + 1.0),
                                 pos2(draw_x, row_y + line_height - 1.0),
                             ],
-                            Stroke::new(2.0, to_color32(p.caret)),
+                            Stroke::new(2.0_f32, to_color32(p.caret)),
                         );
                     }
                 }
@@ -954,7 +967,7 @@ pub fn render_code_editor(
             painter.rect_filled(gutter_rect, CornerRadius::ZERO, to_color32(p.gutter_bg));
             painter.line_segment(
                 [gutter_rect.right_top(), gutter_rect.right_bottom()],
-                Stroke::new(1.0, to_color32(p.border)),
+                Stroke::new(1.0_f32, to_color32(p.border)),
             );
 
             let gx = gutter_rect.left();
@@ -1035,7 +1048,7 @@ pub fn render_code_editor(
                     painter.rect_stroke(
                         box_rect,
                         CornerRadius::same(2),
-                        Stroke::new(0.9, to_color32(p.gutter_fg)),
+                        Stroke::new(0.9_f32, to_color32(p.gutter_fg)),
                         egui::StrokeKind::Inside,
                     );
                     painter.text(
@@ -1218,7 +1231,7 @@ pub fn render_code_editor(
                 .show(ui.ctx(), |ui| {
                     egui::Frame::popup(ui.style())
                         .fill(to_color32(p.panel_bg))
-                        .stroke(Stroke::new(1.0, to_color32(p.accent)))
+                        .stroke(Stroke::new(1.0_f32, to_color32(p.accent)))
                         .corner_radius(CornerRadius::same(4))
                         .inner_margin(egui::Margin::same(4))
                         .show(ui, |ui| {

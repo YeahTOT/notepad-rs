@@ -70,7 +70,7 @@ pub fn icon_button(
             Color32::TRANSPARENT
         };
         let border = if active {
-            Stroke::new(1.0, visuals.selection.stroke.color)
+            Stroke::new(1.0_f32, visuals.selection.stroke.color)
         } else if response.hovered() && enabled {
             visuals.widgets.hovered.bg_stroke
         } else {
