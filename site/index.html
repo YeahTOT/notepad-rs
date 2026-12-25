@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NotepadRS — 为速度而生的跨平台 Rust 文本与代码编辑器</title>
+  <meta
+    name="description"
+    content="NotepadRS 是基于 Rust 打造的跨平台高性能文本与代码编辑器，支持 GB 级大文件浏览、65+ 语言高亮、18 套主题、文件/目录/二进制对比、十六进制编辑与 Lua 5.4 插件。"
+  />
+  <meta property="og:title" content="NotepadRS — 跨平台 Rust 高性能文本与代码编辑器" />
+  <meta
+    property="og:description"
+    content="纯 Rust 零拷贝 Rope 引擎 · 32MB 大文件 3ms 建索引 · Windows / Ubuntu / macOS 三端原生体验 · GPL-3.0 开源。"
+  />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://yeahtot.github.io/notepad-rs/" />
+  <meta property="og:image" content="https://yeahtot.github.io/notepad-rs/screenshots/compare_monokai.png" />
+  <link rel="icon" type="image/png" href="favicon.png" />
+  <link rel="apple-touch-icon" href="favicon.png" />
+  <link rel="stylesheet" href="styles.css" />
+  <script>
+    (function () {
+      var saved = localStorage.getItem('notepadrs-theme');
+      if (saved === 'light' || saved === 'dark') {
+        document.documentElement.setAttribute('data-theme', saved);
+      }
+    })();
+  </script>
+</head>
+<body>
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <!-- Top Navigation -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="NotepadRS Home">
+        <svg class="brand-icon" viewBox="0 0 64 64" width="32" height="32" aria-hidden="true">
+          <defs>
+            <linearGradient id="nddGrad" x1="0" y1="0" x2="0.35" y2="1">
+              <stop offset="0%" stop-color="#2266EB" />
+              <stop offset="100%" stop-color="#374BB9" />
+            </linearGradient>
+          </defs>
+          <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#nddGrad)" />
+          <path d="M16 46V18h6.2l11.6 17.8V18H40v28h-6.1L22.2 28.2V46H16z" fill="#FFFFFF" />
+          <rect x="43" y="26" width="10" height="4.5" rx="2.2" fill="#47E5FF" />
+          <rect x="43" y="34" width="10" height="4.5" rx="2.2" fill="#47E5FF" />
+        </svg>
+        <span class="brand-name">NotepadRS</span>
+        <span class="version-badge" data-release-tag>v0.1.0</span>
+      </a>
+
+      <nav class="main-nav" aria-label="Primary">
+        <a href="#showcase" data-i18n="nav.showcase">界面预览</a>
+        <a href="#benchmarks" data-i18n="nav.benchmarks">性能实测</a>
+        <a href="#features" data-i18n="nav.features">核心功能</a>
+        <a href="#download" data-i18n="nav.download">下载安装</a>
+        <a href="#architecture" data-i18n="nav.arch">技术架构</a>
+      </nav>
+
+      <div class="header-actions">
+        <button id="lang-toggle" class="icon-btn lang-btn" type="button" aria-label="Switch language">
+          EN
+        </button>
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle theme" title="Toggle theme">
+          <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+          </svg>
+        </button>
+        <a
+          class="github-pill"
+          href="https://github.com/YeahTOT/notepad-rs"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true">
+            <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2z" />
+          </svg>
+          <span>GitHub</span>
+          <span class="star-count" id="gh-stars" hidden></span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-inner">
+        <div class="eyebrow">
+          <span class="eyebrow-dot"></span>
+          <span data-i18n="hero.eyebrow">纯 Rust 编写 · GPL-3.0 开源 · Windows / Ubuntu / macOS</span>
+        </div>
+
+        <h1 class="hero-title" data-i18n="hero.title">
+          为速度而生的跨平台<br />文本与代码编辑器
+        </h1>
+
+        <p class="hero-subtitle" data-i18n="hero.subtitle">
+          从零用 Rust 复刻并全面进化的 Notepad-- 现代替代版。内置零拷贝 Rope 引擎、GB 级内存映射大文件浏览、65+ 语言高亮、文件/目录/二进制三合一对比、十六进制编辑与 Lua 5.4 插件——原生安装包仅约 6 MB。
+        </p>
+
+        <div class="hero-cta">
+          <a id="hero-primary-download" class="btn btn-primary" href="#download">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            <span id="hero-download-label">下载 NotepadRS v0.1.0</span>
+          </a>
+          <a class="btn btn-secondary" href="#download" data-i18n="hero.allPlatforms">查看全部平台</a>
+          <a
+            class="btn btn-ghost"
+            href="https://github.com/YeahTOT/notepad-rs"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-i18n="hero.viewSource"
+          >查看源码</a>
+        </div>
+
+        <div class="hero-meta">
+          <span id="hero-download-meta" data-i18n="hero.metaDefault">当前版本 v0.1.0 · 无 Electron · 零运行时依赖</span>
+          <span class="meta-sep" aria-hidden="true">·</span>
+          <span data-i18n="hero.metaLangs">简体中文 / English / Русский</span>
+          <span class="meta-sep" aria-hidden="true">·</span>
+          <span data-i18n="hero.metaThemes">18 套内置主题</span>
+        </div>
+
+        <!-- Interactive Screenshot Showcase -->
+        <div id="showcase" class="showcase-wrap">
+          <div class="showcase-tabs" role="tablist" aria-label="Editor Screenshots">
+            <button class="showcase-tab is-active" role="tab" aria-selected="true" data-shot="compare" type="button">
+              <span data-i18n="shot.compare.tab">左右文件对比 · Monokai</span>
+            </button>
+            <button class="showcase-tab" role="tab" aria-selected="false" data-shot="editor" type="button">
+              <span data-i18n="shot.editor.tab">代码编辑与目录树 · 浅色主题</span>
+            </button>
+            <button class="showcase-tab" role="tab" aria-selected="false" data-shot="hex" type="button">
+              <span data-i18n="shot.hex.tab">十六进制编辑器 · Deep Black</span>
+            </button>
+          </div>
+
+          <div class="window-frame">
+            <div class="window-chrome">
+              <div class="chrome-dots" aria-hidden="true">
+                <span class="dot dot-red"></span>
+                <span class="dot dot-yellow"></span>
+                <span class="dot dot-green"></span>
+              </div>
+              <div class="chrome-title" id="shot-caption">
+                文件对比模式 — 字符级行内高亮、双向 Hunk 同步、双击原地编辑与差异缩略图
+              </div>
+              <button class="chrome-zoom" id="shot-zoom-btn" type="button" data-i18n="shot.zoom">查看大图</button>
+            </div>
+            <div class="window-stage">
+              <img
+                id="shot-image"
+                src="screenshots/compare_monokai.png"
+                alt="NotepadRS side-by-side file compare in Monokai theme"
+                loading="eager"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Benchmarks -->
+    <section id="benchmarks" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-kicker" data-i18n="bench.kicker">实测性能基准</span>
+          <h2 class="section-title" data-i18n="bench.title">原生 Rust 速度，百万字符仍如丝般流畅</h2>
+          <p class="section-desc" data-i18n="bench.desc">
+            以下数据均来自工作区 Release 模式自动化性能基准测试（<code>cargo test --release --test perf_and_scale</code>）。
+          </p>
+        </div>
+
+        <div class="bench-grid">
+          <article class="bench-card">
+            <div class="bench-value">3<span class="bench-unit">ms</span></div>
+            <h3 class="bench-name" data-i18n="bench.m1.name">32 MB 大文件建索引</h3>
+            <p class="bench-detail" data-i18n="bench.m1.detail">368,641 行 Mmap 分块索引 + SIMD <code>memchr</code> 换行扫描</p>
+            <div class="bench-bar"><span style="width: 96%"></span></div>
+          </article>
+
+          <article class="bench-card">
+            <div class="bench-value">1<span class="bench-unit">ms</span></div>
+            <h3 class="bench-name" data-i18n="bench.m2.name">32 MB 全文检索 &amp; 跳转</h3>
+            <p class="bench-detail" data-i18n="bench.m2.detail">基于 <code>memmem</code> 块级预过滤，毫秒级直达任意行号</p>
+            <div class="bench-bar"><span style="width: 98%"></span></div>
+          </article>
+
+          <article class="bench-card">
+            <div class="bench-value">5<span class="bench-unit">ms</span></div>
+            <h3 class="bench-name" data-i18n="bench.m3.name">10 万行文本加载</h3>
+            <p class="bench-detail" data-i18n="bench.m3.detail"><code>ropey::Rope</code> B-Tree 结构，打开十万行代码毫无卡顿</p>
+            <div class="bench-bar"><span style="width: 94%"></span></div>
+          </article>
+
+          <article class="bench-card">
+            <div class="bench-value">23<span class="bench-unit">µs</span></div>
+            <h3 class="bench-name" data-i18n="bench.m4.name">文件中部 Rope 插入</h3>
+            <p class="bench-detail" data-i18n="bench.m4.detail">零拷贝编辑与单行 Galley 渲染缓存，键入零延迟</p>
+            <div class="bench-bar"><span style="width: 99%"></span></div>
+          </article>
+
+          <article class="bench-card">
+            <div class="bench-value">14<span class="bench-unit">ms</span></div>
+            <h3 class="bench-name" data-i18n="bench.m5.name">10 万行全量排序</h3>
+            <p class="bench-detail" data-i18n="bench.m5.detail">内置 15 种行变换、去重、数值与字典排序一气呵成</p>
+            <div class="bench-bar"><span style="width: 90%"></span></div>
+          </article>
+
+          <article class="bench-card">
+            <div class="bench-value">~5.8<span class="bench-unit">MB</span></div>
+            <h3 class="bench-name" data-i18n="bench.m6.name">单文件原生安装包</h3>
+            <p class="bench-detail" data-i18n="bench.m6.detail">无浏览器内核、无额外运行库，双击即开即用</p>
+            <div class="bench-bar"><span style="width: 92%"></span></div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-kicker" data-i18n="feat.kicker">全功能 1:1 复刻与增强</span>
+          <h2 class="section-title" data-i18n="feat.title">一个轻量编辑器，覆盖开发与文本处理全场景</h2>
+          <p class="section-desc" data-i18n="feat.desc">
+            完整承袭 Notepad-- 经典交互习惯，同时针对现代代码编辑体验与超大文件处理进行了深度架构重构。
+          </p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+              </svg>
+            </div>
+            <h3 data-i18n="feat.f1.title">GB 级分级大文件引擎</h3>
+            <p data-i18n="feat.f1.desc">自动按文件体积切换普通编辑、1 MB 分块 Mmap 索引、超大流式查看与超长行分片模式，配合万能文本处理器与流式编码转换，轻松驾驭数 GB 日志。</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="16 18 22 12 16 6" />
+                <polyline points="8 6 2 12 8 18" />
+              </svg>
+            </div>
+            <h3 data-i18n="feat.f2.title">65+ 语法高亮 &amp; 18 套主题</h3>
+            <p data-i18n="feat.f2.desc">每 64 行建立增量多行语法检查点缓存，准确高亮跨行注释与字符串；支持 18 套内置主题即时预览、TOML 导入导出、多级代码折叠与自定义语言。</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="8" height="16" rx="1.5" />
+                <rect x="13" y="4" width="8" height="16" rx="1.5" />
+              </svg>
+            </div>
+            <h3 data-i18n="feat.f3.title">文件 / 目录 / 二进制三合一对比</h3>
+            <p data-i18n="feat.f3.desc">内置左右并排文件对比、按视口懒加载字符级行内 Diff、双击原地编辑、左右 Hunk 双向同步、差异缩略图，以及递归文件夹对比与单向/双向同步。</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="4" width="16" height="16" rx="2" />
+                <path d="M9 9h6M9 12h6M9 15h4" />
+              </svg>
+            </div>
+            <h3 data-i18n="feat.f4.title">交互式十六进制编辑器</h3>
+            <p data-i18n="feat.f4.desc">16 字节 Hex + ASCII 同步双栏视图，支持字节级原地编辑、完整撤销/重做历史、Hex 与 ASCII 双向检索以及二进制范围对比。</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+              </svg>
+            </div>
+            <h3 data-i18n="feat.f5.title">多光标、列块与 CJK 智能折行</h3>
+            <p data-i18n="feat.f5.desc">支持 Ctrl+Click 多光标、实时列块输入与列块编号、水平/垂直分屏、CJK 双宽感知自动换行与完整 IME 输入法、括号自动闭合和 Ctrl+Space 词条补全。</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="7" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+            </div>
+            <h3 data-i18n="feat.f6.title">SIMD 搜索 &amp; 后台异步目录检索</h3>
+            <p data-i18n="feat.f6.desc">普通 / 扩展转义 / 正则捕获组替换，支持保留大小写、仅选区内搜索、5 色高亮标记、多关键词批量替换，以及带进度条和取消按钮的多线程目录查找。</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4" />
+                <circle cx="12" cy="12" r="4" />
+              </svg>
+            </div>
+            <h3 data-i18n="feat.f7.title">内嵌 Lua 5.4 插件 &amp; 宏录制</h3>
+            <p data-i18n="feat.f7.desc">内置安全沙箱 Lua 5.4 运行时与脚本控制台，无需编译动态库即可编写跨平台文本扩展；支持键盘宏录制、多次循环回放与本地配置保存。</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10" />
+                <path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+              </svg>
+            </div>
+            <h3 data-i18n="feat.f8.title">编码工具箱、实时预览与三语界面</h3>
+            <p data-i18n="feat.f8.desc">12 种编码精准识别与批量转换、Markdown 实时预览、JSON/XML/JS 格式化、HTML 导出打印、哈希与 Base64 工具、外部文件监听、单实例 IPC 与中/英/俄三语界面。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Download Section -->
+    <section id="download" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-kicker" data-i18n="dl.kicker">立即体验</span>
+          <h2 class="section-title">
+            <span data-i18n="dl.title">下载 NotepadRS</span>
+            <span class="title-version" data-release-tag>v0.1.0</span>
+          </h2>
+          <p class="section-desc" data-i18n="dl.desc">
+            由 GitHub Actions 官方三端自动编译产出，支持安装程序与免安装便携包两种形式。
+          </p>
+        </div>
+
+        <div class="download-grid">
+          <!-- Windows -->
+          <article class="download-card" data-os-card="windows">
+            <div class="dl-head">
+              <div class="os-badge" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+                  <path d="M3 5.548 10.355 4.5v7.1H3V5.548Zm8.355-1.186L21 3v8.6h-9.645V4.362ZM3 12.6h7.355v7.1L3 18.652V12.6Zm8.355 0H21V21l-9.645-1.362V12.6Z" />
+                </svg>
+              </div>
+              <div>
+                <h3>Windows</h3>
+                <p class="dl-sub" data-i18n="dl.win.sub">Windows 10 / 11 (x64)</p>
+              </div>
+              <span class="recommended-tag" data-i18n="dl.recommended" hidden>当前系统</span>
+            </div>
+            <p class="dl-note" data-i18n="dl.win.note">安装程序内置资源管理器右键菜单集成、桌面快捷方式与可选 PATH 配置。</p>
+            <div class="dl-buttons">
+              <a
+                class="btn btn-primary btn-block"
+                data-asset="win-setup"
+                href="https://github.com/YeahTOT/notepad-rs/releases/download/v0.1.0/notepad-rs-0.1.0-windows-x64-setup.exe"
+              >
+                <span data-i18n="dl.win.setup">安装程序 (.exe)</span>
+                <span class="file-size" data-size="win-setup">5.8 MB</span>
+              </a>
+              <a
+                class="btn btn-secondary btn-block"
+                data-asset="win-zip"
+                href="https://github.com/YeahTOT/notepad-rs/releases/download/v0.1.0/notepad-rs-0.1.0-windows-x64-portable.zip"
+              >
+                <span data-i18n="dl.win.zip">免安装便携版 (.zip)</span>
+                <span class="file-size" data-size="win-zip">5.4 MB</span>
+              </a>
+            </div>
+          </article>
+
+          <!-- Ubuntu / Linux -->
+          <article class="download-card" data-os-card="linux">
+            <div class="dl-head">
+              <div class="os-badge" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="4" width="18" height="16" rx="2" />
+                  <polyline points="7 9 10 12 7 15" />
+                  <line x1="12" y1="15" x2="17" y2="15" />
+                </svg>
+              </div>
+              <div>
+                <h3>Ubuntu / Linux</h3>
+                <p class="dl-sub" data-i18n="dl.linux.sub">Ubuntu / Debian (x86_64)</p>
+              </div>
+              <span class="recommended-tag" data-i18n="dl.recommended" hidden>当前系统</span>
+            </div>
+            <p class="dl-note" data-i18n="dl.linux.note">支持 X11 与 Wayland，<code>.deb</code> 安装包自动注册应用菜单图标与示例插件。</p>
+            <div class="dl-buttons">
+              <a
+                class="btn btn-primary btn-block"
+                data-asset="linux-deb"
+                href="https://github.com/YeahTOT/notepad-rs/releases/download/v0.1.0/notepad-rs-0.1.0-ubuntu-amd64.deb"
+              >
+                <span data-i18n="dl.linux.deb">Debian / Ubuntu (.deb)</span>
+                <span class="file-size" data-size="linux-deb">5.6 MB</span>
+              </a>
+              <a
+                class="btn btn-secondary btn-block"
+                data-asset="linux-tar"
+                href="https://github.com/YeahTOT/notepad-rs/releases/download/v0.1.0/notepad-rs-0.1.0-linux-amd64.tar.gz"
+              >
+                <span data-i18n="dl.linux.tar">通用便携包 (.tar.gz)</span>
+                <span class="file-size" data-size="linux-tar">7.1 MB</span>
+              </a>
+            </div>
+            <div class="cmd-box">
+              <code id="apt-cmd">sudo apt install ./notepad-rs-0.1.0-ubuntu-amd64.deb</code>
+              <button class="copy-btn" type="button" data-copy-target="apt-cmd" data-i18n="common.copy">复制</button>
+            </div>
+          </article>
+
+          <!-- macOS -->
+          <article class="download-card" data-os-card="macos">
+            <div class="dl-head">
+              <div class="os-badge" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+                  <path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43Zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45Z" />
+                </svg>
+              </div>
+              <div>
+                <h3>macOS</h3>
+                <p class="dl-sub" data-i18n="dl.mac.sub">macOS 12+ (Apple Silicon &amp; Intel)</p>
+              </div>
+              <span class="recommended-tag" data-i18n="dl.recommended" hidden>当前系统</span>
+            </div>
+            <p class="dl-note" data-i18n="dl.mac.note">标准 <code>.dmg</code> 镜像包，打开后将 <code>NotepadRS.app</code> 拖入 Applications 即可使用。</p>
+            <div class="dl-buttons">
+              <a
+                class="btn btn-primary btn-block"
+                data-asset="mac-arm64"
+                href="https://github.com/YeahTOT/notepad-rs/releases/download/v0.1.0/notepad-rs-0.1.0-macos-arm64.dmg"
+              >
+                <span data-i18n="dl.mac.arm64">Apple Silicon (arm64 .dmg)</span>
+                <span class="file-size" data-size="mac-arm64">5.6 MB</span>
+              </a>
+              <a
+                class="btn btn-secondary btn-block"
+                data-asset="mac-x64"
+                href="https://github.com/YeahTOT/notepad-rs/releases/download/v0.1.0/notepad-rs-0.1.0-macos-x64.dmg"
+              >
+                <span data-i18n="dl.mac.x64">Intel Mac (x64 .dmg)</span>
+                <span class="file-size" data-size="mac-x64">6.0 MB</span>
+              </a>
+            </div>
+          </article>
+        </div>
+
+        <div class="verify-bar">
+          <a
+            data-asset="sha256"
+            href="https://github.com/YeahTOT/notepad-rs/releases/download/v0.1.0/SHA256SUMS.txt"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span data-i18n="dl.sha256">下载 SHA256SUMS.txt 校验文件</span>
+          </a>
+          <span class="meta-sep" aria-hidden="true">·</span>
+          <a
+            id="release-page-link"
+            href="https://github.com/YeahTOT/notepad-rs/releases/latest"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span data-i18n="dl.allReleases">查看 GitHub Releases 发布说明与历史版本</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Architecture & Build from Source -->
+    <section id="architecture" class="section">
+      <div class="container">
+        <div class="arch-layout">
+          <div class="arch-copy">
+            <span class="section-kicker" data-i18n="arch.kicker">10-Crate 模块化工作区</span>
+            <h2 class="section-title" data-i18n="arch.title">清晰解耦的纯 Rust 工程架构</h2>
+            <p class="section-desc" data-i18n="arch.desc">
+              核心文本、搜索、高亮、大文件、十六进制、对比、工具集、插件与配置全部拆分为独立无 GUI 依赖的 Rust 库，易于独立单元测试、基准压测与二次扩展。
+            </p>
+
+            <div class="crate-grid">
+              <div class="crate-pill"><code>ndd-app</code><span data-i18n="crate.app">egui/eframe 桌面宿主</span></div>
+              <div class="crate-pill"><code>ndd-core</code><span data-i18n="crate.core">Rope 文档、撤销与编码</span></div>
+              <div class="crate-pill"><code>ndd-syntax</code><span data-i18n="crate.syntax">65+ 语言 &amp; 18 套主题</span></div>
+              <div class="crate-pill"><code>ndd-search</code><span data-i18n="crate.search">SIMD 与多线程目录检索</span></div>
+              <div class="crate-pill"><code>ndd-bigfile</code><span data-i18n="crate.bigfile">Mmap 分块与流式大文件</span></div>
+              <div class="crate-pill"><code>ndd-diff</code><span data-i18n="crate.diff">文件与目录对比同步</span></div>
+              <div class="crate-pill"><code>ndd-hex</code><span data-i18n="crate.hex">十六进制编辑与对比</span></div>
+              <div class="crate-pill"><code>ndd-tools</code><span data-i18n="crate.tools">哈希、Markdown 与批处理</span></div>
+              <div class="crate-pill"><code>ndd-plugin</code><span data-i18n="crate.plugin">Lua 5.4 沙箱插件引擎</span></div>
+              <div class="crate-pill"><code>ndd-config</code><span data-i18n="crate.config">配置、快捷键与 IPC</span></div>
+            </div>
+          </div>
+
+          <div class="arch-terminal">
+            <div class="term-header">
+              <div class="chrome-dots" aria-hidden="true">
+                <span class="dot dot-red"></span>
+                <span class="dot dot-yellow"></span>
+                <span class="dot dot-green"></span>
+              </div>
+              <span class="term-title" data-i18n="arch.buildTitle">从源码编译运行</span>
+              <button class="copy-btn" type="button" data-copy-target="build-cmd" data-i18n="common.copy">复制</button>
+            </div>
+            <pre class="term-body"><code id="build-cmd">git clone https://github.com/YeahTOT/notepad-rs.git
+cd notepad-rs
+cargo run --release --bin notepad-rs</code></pre>
+            <div class="term-links">
+              <a href="https://github.com/YeahTOT/notepad-rs/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener noreferrer" data-i18n="arch.docArch">架构文档 →</a>
+              <a href="https://github.com/YeahTOT/notepad-rs/blob/main/docs/PLUGIN_GUIDE.md" target="_blank" rel="noopener noreferrer" data-i18n="arch.docPlugin">Lua 插件开发指南 →</a>
+              <a href="https://github.com/YeahTOT/notepad-rs/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" data-i18n="arch.docChangelog">更新日志 →</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <strong>NotepadRS</strong>
+        <p data-i18n="footer.copy">
+          基于 GPL-3.0 协议开源，致敬国产优秀开源编辑器 <a href="https://github.com/cxasm/notepad--" target="_blank" rel="noopener noreferrer">cxasm/notepad--</a>。
+        </p>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/YeahTOT/notepad-rs" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/YeahTOT/notepad-rs/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href="https://github.com/YeahTOT/notepad-rs/issues" target="_blank" rel="noopener noreferrer">Issues</a>
+        <a href="https://github.com/YeahTOT/notepad-rs/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">GPL-3.0</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Lightbox Modal -->
+  <div id="lightbox" class="lightbox" hidden role="dialog" aria-modal="true" aria-label="Screenshot Preview">
+    <button id="lightbox-close" class="lightbox-close" type="button" aria-label="Close">×</button>
+    <img id="lightbox-img" src="" alt="" />
+    <p id="lightbox-caption"></p>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
