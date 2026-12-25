@@ -1401,6 +1401,7 @@ impl NotepadApp {
                         })
                         .collect();
                     self.search_dock_query = query;
+                    self.search_dock_collapsed.clear();
                     self.search_dock_open = true;
                     let msg = if tr.is_zh() {
                         format!("在 {files} 个文件中找到 {total} 处匹配")
@@ -1991,6 +1992,7 @@ impl NotepadApp {
                                 matches,
                             }];
                             self.search_dock_query = opts.query;
+                            self.search_dock_collapsed.clear();
                             self.search_dock_open = true;
                             self.dialogs.find.status_msg = if tr.is_zh() {
                                 format!("在当前文档中找到 {n} 处匹配")
@@ -2035,6 +2037,7 @@ impl NotepadApp {
                 }
                 self.search_dock_query = opts.query;
                 self.search_results = groups;
+                self.search_dock_collapsed.clear();
                 self.search_dock_open = true;
                 self.dialogs.find.status_msg = if tr.is_zh() {
                     format!("在所有打开文档中共找到 {total} 处匹配")
@@ -2216,6 +2219,7 @@ impl NotepadApp {
                             })
                             .collect();
                         self.search_dock_query = tr.pick("批量查找", "Batch Find").to_owned();
+                        self.search_dock_collapsed.clear();
                         self.search_dock_open = true;
                         self.dialogs.batch_find.status_msg = if tr.is_zh() {
                             format!("共找到 {total} 处匹配")

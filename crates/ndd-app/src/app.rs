@@ -80,7 +80,9 @@ pub struct NotepadApp {
     pub search_dock_query: String,
     pub search_dock_filter: String,
     pub search_dock_expand_override: Option<bool>,
+    pub search_dock_collapsed: HashSet<usize>,
     pub search_results: Vec<SearchResultGroup>,
+    pub zoom_wheel_accum: f32,
 
     // Background async jobs & Single-Instance IPC server
     pub jobs: BackgroundJobManager,
@@ -139,6 +141,8 @@ impl NotepadApp {
 
         let theme = Theme::builtin(config.theme);
         apply_theme_visuals(&cc.egui_ctx, &theme);
+        // Let NotepadRS own Ctrl+= / Ctrl+- / Ctrl+0 editor font zooming instead of egui's global UI scaling.
+        cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
 
         let mut catalog = LanguageCatalog::new();
         catalog.custom_ext_overrides = config.custom_ext_overrides.clone();
@@ -200,7 +204,9 @@ impl NotepadApp {
             search_dock_query: String::new(),
             search_dock_filter: String::new(),
             search_dock_expand_override: None,
+            search_dock_collapsed: HashSet::new(),
             search_results: Vec::new(),
+            zoom_wheel_accum: 0.0,
             jobs: BackgroundJobManager::default(),
             single_instance,
             update_check_rx: None,
@@ -501,17 +507,13 @@ impl NotepadApp {
     }
 
     fn handle_global_shortcuts(&mut self, ctx: &Context) {
-        let scroll_zoom = ctx.input(|i| {
-            if i.modifiers.ctrl || i.modifiers.command {
-                i.smooth_scroll_delta.y
-            } else {
-                0.0
-            }
-        });
-        if scroll_zoom.abs() > 1.0 {
-            if scroll_zoom > 0.0 {
+        let zoom_steps = extract_ctrl_wheel_zoom_steps(ctx, &mut self.zoom_wheel_accum);
+        if zoom_steps > 0 {
+            for _ in 0..zoom_steps.min(6) {
                 self.zoom_in();
-            } else {
+            }
+        } else if zoom_steps < 0 {
+            for _ in 0..(-zoom_steps).min(6) {
                 self.zoom_out();
             }
         }
@@ -810,6 +812,14 @@ impl eframe::App for NotepadApp {
             let mut clear_clicked = false;
             let mut panel_actions = Vec::new();
             egui::TopBottomPanel::bottom("search_results_panel")
+                .frame(
+                    egui::Frame::side_top_panel(ctx.style().as_ref()).inner_margin(egui::Margin {
+                        left: 8,
+                        right: 8,
+                        top: 5,
+                        bottom: 4,
+                    }),
+                )
                 .resizable(true)
                 .default_height(190.0)
                 .min_height(100.0)
@@ -820,6 +830,7 @@ impl eframe::App for NotepadApp {
                         &self.search_results,
                         &mut self.search_dock_filter,
                         &mut self.search_dock_expand_override,
+                        &mut self.search_dock_collapsed,
                         &self.theme,
                         tr,
                         &mut self.search_dock_open,
@@ -828,6 +839,7 @@ impl eframe::App for NotepadApp {
                 });
             if clear_clicked {
                 self.search_results.clear();
+                self.search_dock_collapsed.clear();
             }
             for act in panel_actions {
                 self.handle_panel_action(act);
@@ -912,8 +924,25 @@ impl eframe::App for NotepadApp {
             .filter(|&i| i < self.tabs.len())
             .unwrap_or(primary_idx);
 
+        // Reserve a non-overlapping edge strip equal to `resize_grab_radius_side` (4px) along
+        // any edge bordered by an open resizable panel so CentralPanel's scrollbars and editor
+        // canvas never fight the panel's resize handle for pointer hover on `LayerId::background`.
+        let central_margin = egui::Margin {
+            left: if self.config.show_folder_tree || self.config.show_file_list {
+                4
+            } else {
+                0
+            },
+            right: if show_md { 4 } else { 0 },
+            top: 0,
+            bottom: if self.search_dock_open { 4 } else { 0 },
+        };
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(to_color32(self.theme.palette.bg)))
+            .frame(
+                egui::Frame::NONE
+                    .fill(to_color32(self.theme.palette.bg))
+                    .inner_margin(central_margin),
+            )
             .show(ctx, |ui| match split_mode {
                 SplitMode::None => {
                     let (ee, va, _) =
@@ -1369,4 +1398,263 @@ fn egui_key_to_name(key: Key) -> Option<&'static str> {
         Key::PageDown => "PAGEDOWN",
         _ => return None,
     })
+}
+
+/// Extract discrete font zoom steps (`+N` = zoom in, `-N` = zoom out) from `Ctrl/Cmd + MouseWheel`
+/// and trackpad pinch (`Event::Zoom`) events.
+///
+/// Note: In egui 0.31+, `Ctrl/Cmd + MouseWheel` is routed away from `smooth_scroll_delta` into
+/// `zoom_delta` / raw `Event::MouseWheel`, so reading `Event::MouseWheel` directly handles both
+/// notched desktop mice (1 step per wheel tick) and smooth trackpads cleanly.
+fn extract_ctrl_wheel_zoom_steps(ctx: &Context, smooth_accum: &mut f32) -> i32 {
+    const SMOOTH_STEP_THRESHOLD: f32 = 18.0;
+    let mut steps = 0i32;
+
+    ctx.input(|i| {
+        let global_ctrl = i.modifiers.ctrl || i.modifiers.command;
+        for ev in &i.events {
+            match ev {
+                egui::Event::MouseWheel {
+                    unit,
+                    delta,
+                    modifiers,
+                } => {
+                    let is_zoom = global_ctrl || modifiers.ctrl || modifiers.command;
+                    if !is_zoom || delta.y.abs() <= f32::EPSILON {
+                        continue;
+                    }
+                    let discrete = matches!(
+                        unit,
+                        egui::MouseWheelUnit::Line | egui::MouseWheelUnit::Page
+                    ) || delta.y.abs() >= 10.0;
+                    if discrete {
+                        steps += if delta.y > 0.0 { 1 } else { -1 };
+                        *smooth_accum = 0.0;
+                    } else {
+                        *smooth_accum += delta.y;
+                    }
+                }
+                egui::Event::Zoom(factor) if (*factor - 1.0).abs() > 1e-4 => {
+                    *smooth_accum += factor.ln() * 90.0;
+                }
+                _ => {}
+            }
+        }
+    });
+
+    while *smooth_accum >= SMOOTH_STEP_THRESHOLD {
+        *smooth_accum -= SMOOTH_STEP_THRESHOLD;
+        steps += 1;
+    }
+    while *smooth_accum <= -SMOOTH_STEP_THRESHOLD {
+        *smooth_accum += SMOOTH_STEP_THRESHOLD;
+        steps -= 1;
+    }
+    steps
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{pos2, vec2, CursorIcon, Event, Modifiers, MouseWheelUnit, RawInput, Rect, Sense};
+
+    #[test]
+    fn ctrl_wheel_and_pinch_zoom_steps() {
+        let ctx = Context::default();
+        let mut accum = 0.0f32;
+
+        // 1. Ctrl + MouseWheel up (Line unit) -> +1 zoom step (even though smooth_scroll_delta.y == 0)
+        let mut raw = RawInput {
+            modifiers: Modifiers::CTRL,
+            events: vec![Event::MouseWheel {
+                unit: MouseWheelUnit::Line,
+                delta: vec2(0.0, 1.0),
+                modifiers: Modifiers::CTRL,
+            }],
+            ..Default::default()
+        };
+        let mut got_step = 0;
+        let mut smooth_y = -999.0;
+        let _ = ctx.run(raw.clone(), |ctx| {
+            smooth_y = ctx.input(|i| i.smooth_scroll_delta.y);
+            got_step = extract_ctrl_wheel_zoom_steps(ctx, &mut accum);
+        });
+        assert_eq!(
+            smooth_y, 0.0,
+            "egui routes Ctrl+Wheel away from smooth_scroll_delta"
+        );
+        assert_eq!(got_step, 1);
+
+        // 2. Ctrl + MouseWheel down -> -1 zoom step
+        raw.events = vec![Event::MouseWheel {
+            unit: MouseWheelUnit::Line,
+            delta: vec2(0.0, -1.0),
+            modifiers: Modifiers::CTRL,
+        }];
+        let _ = ctx.run(raw.clone(), |ctx| {
+            got_step = extract_ctrl_wheel_zoom_steps(ctx, &mut accum);
+        });
+        assert_eq!(got_step, -1);
+
+        // 3. Plain wheel without Ctrl -> 0 zoom steps
+        raw.modifiers = Modifiers::NONE;
+        raw.events = vec![Event::MouseWheel {
+            unit: MouseWheelUnit::Line,
+            delta: vec2(0.0, 2.0),
+            modifiers: Modifiers::NONE,
+        }];
+        let _ = ctx.run(raw, |ctx| {
+            got_step = extract_ctrl_wheel_zoom_steps(ctx, &mut accum);
+        });
+        assert_eq!(got_step, 0);
+
+        // 4. Trackpad pinch Event::Zoom -> +1 step
+        let pinch_raw = RawInput {
+            events: vec![Event::Zoom(1.25)],
+            ..Default::default()
+        };
+        let _ = ctx.run(pinch_raw, |ctx| {
+            got_step = extract_ctrl_wheel_zoom_steps(ctx, &mut accum);
+        });
+        assert_eq!(got_step, 1);
+    }
+
+    #[test]
+    fn bottom_panel_resize_edge_has_zero_cursor_flicker() {
+        let ctx = Context::default();
+        let theme = Theme::builtin(ThemeId::Default);
+        apply_theme_visuals(&ctx, &theme);
+
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(1200.0, 800.0));
+        let mut border_y = 0.0f32;
+
+        // Warm up layout to learn exact bottom panel top border Y.
+        for _ in 0..3 {
+            let raw = RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let _ = ctx.run(raw, |ctx| {
+                let resp = egui::TopBottomPanel::bottom("search_results_panel")
+                    .resizable(true)
+                    .default_height(190.0)
+                    .min_height(100.0)
+                    .show(ctx, |ui| {
+                        ui.label("Search Results");
+                        egui::ScrollArea::both()
+                            .auto_shrink([false, false])
+                            .show_rows(ui, 19.0, 18_000, |ui, range| {
+                                for r in range {
+                                    ui.label(format!("Line {r}"));
+                                }
+                            });
+                    });
+                border_y = resp.response.rect.top();
+
+                egui::CentralPanel::default()
+                    .frame(
+                        egui::Frame::NONE
+                            .fill(to_color32(theme.palette.bg))
+                            .inner_margin(egui::Margin {
+                                left: 0,
+                                right: 0,
+                                top: 0,
+                                bottom: 4,
+                            }),
+                    )
+                    .show(ctx, |ui| {
+                        egui::ScrollArea::both()
+                            .id_salt("test_editor_scroll")
+                            .auto_shrink([false, false])
+                            .show_viewport(ui, |ui, _| {
+                                let (_r, resp) = ui.allocate_exact_size(
+                                    vec2(2600.0, 3000.0),
+                                    Sense::click_and_drag(),
+                                );
+                                if resp.hovered() {
+                                    let cur = ui.ctx().output(|o| o.cursor_icon);
+                                    if !matches!(
+                                        cur,
+                                        CursorIcon::ResizeVertical | CursorIcon::ResizeHorizontal
+                                    ) {
+                                        ui.ctx().set_cursor_icon(CursorIcon::Text);
+                                    }
+                                }
+                            });
+                    });
+            });
+        }
+
+        // Hover motionless on every offset inside the panel resize handle and verify zero flicker.
+        let mut sim_time = 1.0f64;
+        for offset in [-3.0f32, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0] {
+            let hover_pt = pos2(420.0, border_y + offset);
+            let mut cursors = Vec::new();
+            for _ in 0..10 {
+                sim_time += 0.016;
+                let raw = RawInput {
+                    screen_rect: Some(screen),
+                    time: Some(sim_time),
+                    events: vec![Event::PointerMoved(hover_pt)],
+                    ..Default::default()
+                };
+                let out = ctx.run(raw, |ctx| {
+                    egui::TopBottomPanel::bottom("search_results_panel")
+                        .resizable(true)
+                        .default_height(190.0)
+                        .min_height(100.0)
+                        .show(ctx, |ui| {
+                            ui.label("Search Results");
+                            egui::ScrollArea::both()
+                                .auto_shrink([false, false])
+                                .show_rows(ui, 19.0, 18_000, |ui, range| {
+                                    for r in range {
+                                        ui.label(format!("Line {r}"));
+                                    }
+                                });
+                        });
+                    egui::CentralPanel::default()
+                        .frame(
+                            egui::Frame::NONE
+                                .fill(to_color32(theme.palette.bg))
+                                .inner_margin(egui::Margin {
+                                    left: 0,
+                                    right: 0,
+                                    top: 0,
+                                    bottom: 4,
+                                }),
+                        )
+                        .show(ctx, |ui| {
+                            egui::ScrollArea::both()
+                                .id_salt("test_editor_scroll")
+                                .auto_shrink([false, false])
+                                .show_viewport(ui, |ui, _| {
+                                    let (_r, resp) = ui.allocate_exact_size(
+                                        vec2(2600.0, 3000.0),
+                                        Sense::click_and_drag(),
+                                    );
+                                    if resp.hovered() {
+                                        let cur = ui.ctx().output(|o| o.cursor_icon);
+                                        if !matches!(
+                                            cur,
+                                            CursorIcon::ResizeVertical
+                                                | CursorIcon::ResizeHorizontal
+                                        ) {
+                                            ui.ctx().set_cursor_icon(CursorIcon::Text);
+                                        }
+                                    }
+                                });
+                        });
+                });
+                cursors.push(out.platform_output.cursor_icon);
+            }
+            for (f, &c) in cursors.iter().enumerate().skip(1) {
+                assert_eq!(
+                    c,
+                    CursorIcon::ResizeVertical,
+                    "flicker at offset={offset} frame={f}: cursors={cursors:?}"
+                );
+            }
+        }
+    }
 }

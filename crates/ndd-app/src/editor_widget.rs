@@ -390,7 +390,20 @@ pub fn render_code_editor(
                     } else {
                         CursorIcon::Text
                     };
-                    ui.ctx().set_cursor_icon(cursor_icon);
+                    let current_cursor = ui.ctx().output(|o| o.cursor_icon);
+                    if !matches!(
+                        current_cursor,
+                        CursorIcon::ResizeVertical
+                            | CursorIcon::ResizeHorizontal
+                            | CursorIcon::ResizeNorth
+                            | CursorIcon::ResizeSouth
+                            | CursorIcon::ResizeEast
+                            | CursorIcon::ResizeWest
+                            | CursorIcon::ResizeNeSw
+                            | CursorIcon::ResizeNwSe
+                    ) {
+                        ui.ctx().set_cursor_icon(cursor_icon);
+                    }
                 }
             }
 

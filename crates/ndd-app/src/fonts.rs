@@ -202,6 +202,22 @@ pub fn apply_theme_visuals(ctx: &egui::Context, theme: &Theme) {
     style.spacing.item_spacing = egui::vec2(6.0, 5.0);
     style.spacing.button_padding = egui::vec2(7.0, 4.0);
     style.spacing.window_margin = egui::Margin::same(12);
+
+    // Use solid (non-floating) scrollbars so hovering near panel edges never triggers
+    // floating scrollbar width animations that fight panel resize grab handles.
+    let mut scroll = egui::style::ScrollStyle::solid();
+    scroll.bar_width = 8.0;
+    scroll.bar_inner_margin = 3.0;
+    scroll.bar_outer_margin = 1.0;
+    scroll.dormant_handle_opacity = 0.45;
+    scroll.active_handle_opacity = 0.72;
+    scroll.interact_handle_opacity = 0.92;
+    scroll.dormant_background_opacity = 0.12;
+    scroll.active_background_opacity = 0.25;
+    scroll.interact_background_opacity = 0.35;
+    style.spacing.scroll = scroll;
+    style.interaction.resize_grab_radius_side = 4.0;
+
     ctx.set_style(style);
 }
 

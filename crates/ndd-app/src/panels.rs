@@ -352,7 +352,8 @@ pub fn render_markdown_preview(
         });
 }
 
-/// Render the bottom dockable Search Results panel with Expand All / Collapse All & live filter.
+/// Render the bottom dockable Search Results panel with Expand All / Collapse All, live filter,
+/// and virtualized `show_rows` rendering so tens of thousands of hits stay at smooth 60+ FPS.
 #[allow(clippy::too_many_arguments)]
 pub fn render_search_results_panel(
     ui: &mut Ui,
@@ -360,6 +361,7 @@ pub fn render_search_results_panel(
     groups: &[SearchResultGroup],
     filter: &mut String,
     expand_override: &mut Option<bool>,
+    collapsed_groups: &mut HashSet<usize>,
     theme: &Theme,
     tr: I18n,
     open_flag: &mut bool,
@@ -412,66 +414,138 @@ pub fn render_search_results_panel(
     });
     ui.separator();
 
+    if let Some(expand_all) = expand_override.take() {
+        if expand_all {
+            collapsed_groups.clear();
+        } else {
+            collapsed_groups.extend(0..groups.len());
+        }
+    }
+
     let fl = filter.trim().to_ascii_lowercase();
-    let force_open = expand_override.take();
+
+    enum SearchDockRow<'a> {
+        GroupHeader {
+            group_idx: usize,
+            title: &'a str,
+            hit_count: usize,
+            expanded: bool,
+        },
+        MatchItem {
+            group_idx: usize,
+            m: &'a SearchMatch,
+        },
+    }
+
+    let mut rows: Vec<SearchDockRow<'_>> = Vec::with_capacity(groups.len() + total_hits.min(4096));
+    for (g_idx, group) in groups.iter().enumerate() {
+        let title_matches = fl.is_empty() || group.title.to_ascii_lowercase().contains(&fl);
+        let expanded = !collapsed_groups.contains(&g_idx);
+        if title_matches {
+            if group.matches.is_empty() {
+                continue;
+            }
+            rows.push(SearchDockRow::GroupHeader {
+                group_idx: g_idx,
+                title: &group.title,
+                hit_count: group.matches.len(),
+                expanded,
+            });
+            if expanded {
+                for m in &group.matches {
+                    rows.push(SearchDockRow::MatchItem {
+                        group_idx: g_idx,
+                        m,
+                    });
+                }
+            }
+        } else {
+            let matching_indices: Vec<&SearchMatch> = group
+                .matches
+                .iter()
+                .filter(|m| m.line_preview.to_ascii_lowercase().contains(&fl))
+                .collect();
+            if matching_indices.is_empty() {
+                continue;
+            }
+            rows.push(SearchDockRow::GroupHeader {
+                group_idx: g_idx,
+                title: &group.title,
+                hit_count: matching_indices.len(),
+                expanded,
+            });
+            if expanded {
+                for m in matching_indices {
+                    rows.push(SearchDockRow::MatchItem {
+                        group_idx: g_idx,
+                        m,
+                    });
+                }
+            }
+        }
+    }
+
+    let row_height = 19.0;
+    let mut toggle_group: Option<usize> = None;
 
     ScrollArea::both()
         .id_salt("search_results_dock_scroll")
         .auto_shrink([false, false])
-        .show(ui, |ui| {
-            for (g_idx, group) in groups.iter().enumerate() {
-                let title_matches = fl.is_empty() || group.title.to_ascii_lowercase().contains(&fl);
-                let visible_matches: Vec<&SearchMatch> = if title_matches {
-                    group.matches.iter().collect()
-                } else {
-                    group
-                        .matches
-                        .iter()
-                        .filter(|m| m.line_preview.to_ascii_lowercase().contains(&fl))
-                        .collect()
-                };
-                if visible_matches.is_empty() {
-                    continue;
-                }
-                let header = if tr.is_zh() {
-                    format!("{}（{} 处匹配）", group.title, visible_matches.len())
-                } else if tr.is_ru() {
-                    format!("{} ({} совп.)", group.title, visible_matches.len())
-                } else {
-                    format!("{} ({} hits)", group.title, visible_matches.len())
-                };
-                egui::CollapsingHeader::new(RichText::new(header).strong())
-                    .id_salt(("sr_group", g_idx, &group.title))
-                    .default_open(true)
-                    .open(force_open)
-                    .show(ui, |ui| {
-                        for m in visible_matches {
-                            let label = if tr.is_zh() {
-                                format!("  第 {:>5} 行:  {}", m.line + 1, m.line_preview)
-                            } else if tr.is_ru() {
-                                format!("  Стр. {:>5}:  {}", m.line + 1, m.line_preview)
-                            } else {
-                                format!("  Line {:>5}:  {}", m.line + 1, m.line_preview)
-                            };
-                            if ui
-                                .selectable_label(
-                                    false,
-                                    RichText::new(label).monospace().size(12.5),
-                                )
-                                .clicked()
-                            {
-                                actions.push(PanelAction::JumpToMatch {
-                                    path: group.path.clone(),
-                                    tab_index: group.tab_index,
-                                    line: m.line,
-                                    col: m.col,
-                                    len: m.char_end.saturating_sub(m.char_start),
-                                });
-                            }
+        .show_rows(ui, row_height, rows.len(), |ui, row_range| {
+            for row in &rows[row_range] {
+                match *row {
+                    SearchDockRow::GroupHeader {
+                        group_idx,
+                        title,
+                        hit_count,
+                        expanded,
+                    } => {
+                        let arrow = if expanded { "▼" } else { "▶" };
+                        let header = if tr.is_zh() {
+                            format!("{arrow} {title}（{hit_count} 处匹配）")
+                        } else if tr.is_ru() {
+                            format!("{arrow} {title} ({hit_count} совп.)")
+                        } else {
+                            format!("{arrow} {title} ({hit_count} hits)")
+                        };
+                        if ui
+                            .selectable_label(false, RichText::new(header).strong())
+                            .clicked()
+                        {
+                            toggle_group = Some(group_idx);
                         }
-                    });
+                    }
+                    SearchDockRow::MatchItem { group_idx, m } => {
+                        let label = if tr.is_zh() {
+                            format!("  第 {:>5} 行:  {}", m.line + 1, m.line_preview)
+                        } else if tr.is_ru() {
+                            format!("  Стр. {:>5}:  {}", m.line + 1, m.line_preview)
+                        } else {
+                            format!("  Line {:>5}:  {}", m.line + 1, m.line_preview)
+                        };
+                        if ui
+                            .selectable_label(false, RichText::new(label).monospace().size(12.5))
+                            .clicked()
+                        {
+                            let group = &groups[group_idx];
+                            actions.push(PanelAction::JumpToMatch {
+                                path: group.path.clone(),
+                                tab_index: group.tab_index,
+                                line: m.line,
+                                col: m.col,
+                                len: m.char_end.saturating_sub(m.char_start),
+                            });
+                        }
+                    }
+                }
             }
         });
+
+    if let Some(g_idx) = toggle_group {
+        if !collapsed_groups.remove(&g_idx) {
+            collapsed_groups.insert(g_idx);
+        }
+    }
 
     actions
 }
