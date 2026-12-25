@@ -2,6 +2,18 @@
 
 All notable changes to **NotepadRS** (`notepad-rs`) are documented in this file.
 
+## [0.1.2] - 2026-12-25
+
+### Fixed
+- **Ctrl + Mouse Wheel & Trackpad Pinch Font Zoom (#1, #3)**: Read raw `Event::MouseWheel` (with `Ctrl`/`Cmd`) and `Event::Zoom` events directly instead of relying on egui's redirected `smooth_scroll_delta`, and disable egui's global keyboard UI zoom so `Ctrl+Wheel`, `Ctrl+=`, `Ctrl+-`, and `Ctrl+0` consistently zoom the editor font size.
+- **Panel Resize Edge Cursor Flicker (#2, #3)**: Switch scrollbars from floating to stable solid style (`ScrollStyle::solid()`), reserve a 4px `CentralPanel` buffer margin along adjacent resizable panel edges, and prevent the editor canvas from overwriting active resize cursors (`ResizeVertical`/`ResizeHorizontal`).
+
+### Performance
+- **Virtualized Search Results Dock (#3)**: Render the bottom search results panel with `ScrollArea::both().show_rows` and single-line `TextWrapMode::Extend`, eliminating resize lag and layout jumps even with tens of thousands of search matches.
+
+### Maintenance
+- **Rust 1.95+ Clippy Compatibility & Regression Tests (#3)**: Add explicit `f32` type suffixes for `Stroke::new` literals across `ndd-app` and add headless regression tests for `Ctrl+Wheel`/pinch zoom and resize-edge cursor stability.
+
 ## [0.1.1] - 2026-12-25
 
 ### Added

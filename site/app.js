@@ -2,8 +2,8 @@
   'use strict';
 
   var REPO = 'YeahTOT/notepad-rs';
-  var FALLBACK_TAG = 'v0.1.1';
-  var FALLBACK_VER = '0.1.1';
+  var FALLBACK_TAG = 'v0.1.2';
+  var FALLBACK_VER = '0.1.2';
 
   var I18N = {
     zh: {
