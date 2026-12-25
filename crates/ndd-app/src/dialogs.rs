@@ -19,6 +19,8 @@
 //! 18. About Dialog
 
 use crate::tabs::open_mode_name;
+use crate::updater::{DownloadOutcome, UpdateInfo, CURRENT_VERSION, RELEASES_PAGE_URL};
+use crate::views::format_bytes;
 use egui::{Context, Id, RichText, ScrollArea, Window};
 use ndd_bigfile::{preview_file_head, OpenMode, OpenRecommendation, UniversalTextOp};
 use ndd_config::{AppConfig, I18n, KeyCombo, ShortcutAction, ToolbarIconSize, UiLanguage};
@@ -35,6 +37,8 @@ use ndd_tools::{
     BatchRenameOptions, HashAlgorithm, RenamePreview,
 };
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FindTab {
@@ -297,6 +301,29 @@ impl Default for MacroDialogState {
     }
 }
 
+#[derive(Default)]
+pub enum UpdatePhase {
+    #[default]
+    Idle,
+    Checking,
+    UpToDate(String),
+    Available,
+    Downloading {
+        current: Arc<AtomicU64>,
+        total: Arc<AtomicU64>,
+        cancel: Arc<AtomicBool>,
+    },
+    Downloaded(DownloadOutcome),
+    Error(String),
+}
+
+#[derive(Default)]
+pub struct UpdateDialogState {
+    pub open: bool,
+    pub phase: UpdatePhase,
+    pub available: Option<UpdateInfo>,
+}
+
 /// Container holding all dialog states in `NotepadApp`.
 pub struct AllDialogs {
     pub find: FindDialogState,
@@ -317,6 +344,7 @@ pub struct AllDialogs {
     pub options_open: bool,
     pub plugins: PluginDialogState,
     pub macro_dlg: MacroDialogState,
+    pub update: UpdateDialogState,
     pub about_open: bool,
 }
 
@@ -345,6 +373,7 @@ impl Default for AllDialogs {
                 status_msg: String::new(),
             },
             macro_dlg: MacroDialogState::default(),
+            update: UpdateDialogState::default(),
             about_open: false,
         }
     }
@@ -370,6 +399,7 @@ impl AllDialogs {
             || self.options_open
             || self.plugins.open
             || self.macro_dlg.open
+            || self.update.open
             || self.about_open
     }
 
@@ -382,6 +412,7 @@ impl AllDialogs {
         self.big_prompt.open = false;
         self.hash.open = false;
         self.base64_url.open = false;
+        self.update.open = false;
         self.about_open = false;
     }
 }
@@ -450,6 +481,12 @@ pub enum DialogCommand {
     SaveMacro(String),
     DeleteMacro(String),
     ConfigChanged,
+    CheckForUpdatesNow,
+    DownloadAvailableUpdate,
+    LaunchDownloadedUpdate(PathBuf),
+    OpenDownloadFolder(PathBuf),
+    OpenExternalUrl(String),
+    SkipUpdateVersion(String),
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -502,6 +539,7 @@ pub fn render_all_dialogs(
     );
     render_plugin_dialog(ctx, &mut dialogs.plugins, plugins, tr, &mut cmds);
     render_macro_dialog(ctx, &mut dialogs.macro_dlg, macro_rec, tr, &mut cmds);
+    render_update_dialog(ctx, &mut dialogs.update, config, tr, &mut cmds);
     render_about_dialog(ctx, &mut dialogs.about_open, tr);
 
     cmds
@@ -2558,6 +2596,36 @@ fn render_options_dialog(
                     tr.pick("高亮可点击的网页链接", "Highlight clickable Web URLs"),
                 )
                 .changed();
+
+            ui.separator();
+            ui.strong(tr.pick("软件更新", "Software Updates"));
+            changed |= ui
+                .checkbox(
+                    &mut config.auto_check_updates,
+                    tr.pick(
+                        "启动时自动检查更新",
+                        "Automatically check for updates on startup",
+                    ),
+                )
+                .changed();
+            ui.horizontal(|ui| {
+                if ui
+                    .button(tr.pick("立即检查更新", "Check for Updates Now"))
+                    .clicked()
+                {
+                    cmds.push(DialogCommand::CheckForUpdatesNow);
+                }
+                if let Some(skipped) = config.skipped_update_version.clone() {
+                    if ui
+                        .button(tr.pick("清除已跳过版本", "Reset skipped version"))
+                        .clicked()
+                    {
+                        config.skipped_update_version = None;
+                        changed = true;
+                    }
+                    ui.small(format!("(v{skipped})"));
+                }
+            });
         });
     if changed {
         cmds.push(DialogCommand::ConfigChanged);
@@ -2735,6 +2803,233 @@ fn render_macro_dialog(
             }
         });
     st.open = open;
+}
+
+fn render_update_dialog(
+    ctx: &Context,
+    st: &mut UpdateDialogState,
+    config: &mut AppConfig,
+    tr: I18n,
+    cmds: &mut Vec<DialogCommand>,
+) {
+    if !st.open {
+        return;
+    }
+    let mut open = st.open;
+    let mut close_now = false;
+    let mut cfg_changed = false;
+    Window::new(tr.pick("检查更新", "Check for Updates"))
+        .id(Id::new("dlg_updates"))
+        .open(&mut open)
+        .default_width(480.0)
+        .resizable(true)
+        .show(ctx, |ui| {
+            let cur_lbl = if tr.is_zh() {
+                format!("当前版本：NotepadRS v{CURRENT_VERSION}")
+            } else if tr.is_ru() {
+                format!("Текущая версия: NotepadRS v{CURRENT_VERSION}")
+            } else {
+                format!("Current version: NotepadRS v{CURRENT_VERSION}")
+            };
+            ui.label(RichText::new(cur_lbl).strong());
+            ui.separator();
+
+            match &st.phase {
+                UpdatePhase::Idle => {
+                    if ui
+                        .button(tr.pick("立即检查更新", "Check for Updates Now"))
+                        .clicked()
+                    {
+                        cmds.push(DialogCommand::CheckForUpdatesNow);
+                    }
+                }
+                UpdatePhase::Checking => {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(tr.pick(
+                            "正在从 GitHub 检查最新版本...",
+                            "Checking GitHub Releases for updates...",
+                        ));
+                    });
+                }
+                UpdatePhase::UpToDate(latest) => {
+                    ui.label(
+                        RichText::new(tr.pick(
+                            "当前已是最新版本！",
+                            "You are already on the latest version!",
+                        ))
+                        .strong(),
+                    );
+                    if !latest.is_empty() {
+                        ui.small(format!("GitHub Releases: {latest}"));
+                    }
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        if ui.button(tr.pick("重新检查", "Check Again")).clicked() {
+                            cmds.push(DialogCommand::CheckForUpdatesNow);
+                        }
+                        if ui
+                            .button(tr.pick("打开发布页", "Open Release Page"))
+                            .clicked()
+                        {
+                            cmds.push(DialogCommand::OpenExternalUrl(RELEASES_PAGE_URL.into()));
+                        }
+                    });
+                }
+                UpdatePhase::Available => {
+                    if let Some(info) = st.available.clone() {
+                        ui.label(
+                            RichText::new(format!(
+                                "{}: {}",
+                                tr.pick("发现新版本", "New Version Available"),
+                                info.title
+                            ))
+                            .strong(),
+                        );
+                        if !info.published_at.is_empty() {
+                            let date = info.published_at.get(..10).unwrap_or(&info.published_at);
+                            ui.small(format!("{} ({date})", info.tag_name));
+                        }
+                        if !info.release_notes.trim().is_empty() {
+                            ui.add_space(4.0);
+                            ui.label(tr.pick("更新内容:", "Release Notes:"));
+                            ScrollArea::vertical()
+                                .max_height(180.0)
+                                .show(ui, |ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(&info.release_notes).monospace().small(),
+                                        )
+                                        .wrap(),
+                                    );
+                                });
+                        }
+                        ui.add_space(6.0);
+                        if let Some(ref asset) = info.asset {
+                            ui.small(format!("{} ({})", asset.name, format_bytes(asset.size)));
+                        } else {
+                            ui.small(tr.pick(
+                                "未找到当前系统对应的安装包，请打开发布页手动下载。",
+                                "No matching installer package found for this OS; open the release page to download manually.",
+                            ));
+                        }
+                        ui.add_space(6.0);
+                        ui.horizontal_wrapped(|ui| {
+                            if info.asset.is_some()
+                                && ui
+                                    .button(tr.pick("下载并安装更新", "Download & Install Update"))
+                                    .clicked()
+                            {
+                                cmds.push(DialogCommand::DownloadAvailableUpdate);
+                            }
+                            if ui
+                                .button(tr.pick("打开发布页", "Open Release Page"))
+                                .clicked()
+                            {
+                                cmds.push(DialogCommand::OpenExternalUrl(info.html_url.clone()));
+                            }
+                            if ui
+                                .button(tr.pick("跳过此版本", "Skip This Version"))
+                                .clicked()
+                            {
+                                cmds.push(DialogCommand::SkipUpdateVersion(info.version.clone()));
+                                close_now = true;
+                            }
+                        });
+                    }
+                }
+                UpdatePhase::Downloading {
+                    current,
+                    total,
+                    cancel,
+                } => {
+                    let cur = current.load(Ordering::Relaxed);
+                    let tot = total.load(Ordering::Relaxed).max(1);
+                    let frac = (cur as f64 / tot as f64).clamp(0.0, 1.0) as f32;
+                    ui.label(tr.pick("正在下载更新包...", "Downloading update package..."));
+                    ui.add(
+                        egui::ProgressBar::new(frac)
+                            .text(format!(
+                                "{} / {} ({:.0}%)",
+                                format_bytes(cur),
+                                format_bytes(tot),
+                                frac * 100.0
+                            ))
+                            .animate(true),
+                    );
+                    ui.add_space(6.0);
+                    if ui.button(tr.pick("取消下载", "Cancel Download")).clicked() {
+                        cancel.store(true, Ordering::Relaxed);
+                    }
+                }
+                UpdatePhase::Downloaded(outcome) => {
+                    let path = outcome.path.clone();
+                    let status = if outcome.sha256_verified {
+                        tr.pick(
+                            "下载完成并已通过 SHA-256 完整性校验！",
+                            "Download complete and verified via SHA-256!",
+                        )
+                    } else {
+                        tr.pick(
+                            "下载完成（无 SHA-256 校验文件）",
+                            "Download complete (no SHA-256 checksum published)",
+                        )
+                    };
+                    ui.label(RichText::new(status).strong());
+                    ui.small(path.display().to_string());
+                    ui.small(format!("SHA-256: {}", outcome.sha256_hex));
+                    ui.add_space(6.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .button(tr.pick("立即运行安装程序", "Run Installer Now"))
+                            .clicked()
+                        {
+                            cmds.push(DialogCommand::LaunchDownloadedUpdate(path.clone()));
+                        }
+                        if ui
+                            .button(tr.pick("打开安装包目录", "Open Download Folder"))
+                            .clicked()
+                        {
+                            cmds.push(DialogCommand::OpenDownloadFolder(path));
+                        }
+                    });
+                }
+                UpdatePhase::Error(err) => {
+                    ui.label(
+                        RichText::new(tr.pick("检查更新失败", "Update check failed"))
+                            .strong(),
+                    );
+                    ui.small(err);
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        if ui.button(tr.pick("重新检查", "Check Again")).clicked() {
+                            cmds.push(DialogCommand::CheckForUpdatesNow);
+                        }
+                        if ui
+                            .button(tr.pick("打开发布页", "Open Release Page"))
+                            .clicked()
+                        {
+                            cmds.push(DialogCommand::OpenExternalUrl(RELEASES_PAGE_URL.into()));
+                        }
+                    });
+                }
+            }
+
+            ui.separator();
+            cfg_changed |= ui
+                .checkbox(
+                    &mut config.auto_check_updates,
+                    tr.pick(
+                        "启动时自动检查更新",
+                        "Automatically check for updates on startup",
+                    ),
+                )
+                .changed();
+        });
+    if cfg_changed {
+        cmds.push(DialogCommand::ConfigChanged);
+    }
+    st.open = open && !close_now;
 }
 
 fn render_about_dialog(ctx: &Context, open_flag: &mut bool, tr: I18n) {

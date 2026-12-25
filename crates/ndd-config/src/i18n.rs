@@ -492,6 +492,7 @@ fn zh(key: &'static str) -> &'static str {
         "settings.ui_lang" => "界面语言",
         "plugin.manager" => "插件管理器...",
         "plugin.reload" => "重新加载插件",
+        "help.check_updates" => "检查更新...",
         "help.about" => "关于 NotepadRS",
         _ => en(key),
     }
@@ -601,6 +602,7 @@ fn en(key: &'static str) -> &'static str {
         "settings.ui_lang" => "Interface Language",
         "plugin.manager" => "Plugin Manager...",
         "plugin.reload" => "Reload Plugins",
+        "help.check_updates" => "Check for Updates...",
         "help.about" => "About NotepadRS",
         _ => key,
     }
@@ -710,6 +712,7 @@ fn ru(key: &'static str) -> &'static str {
         "settings.ui_lang" => "Язык интерфейса",
         "plugin.manager" => "Менеджер плагинов...",
         "plugin.reload" => "Перезагрузить плагины",
+        "help.check_updates" => "Проверить обновления...",
         "help.about" => "О программе NotepadRS",
         _ => en(key),
     }
@@ -1208,6 +1211,47 @@ fn ru_from_en(en_text: &str) -> Option<&'static str> {
             "Введите корректный 2-значный Hex-байт (00..FF)"
         }
         r"Extended (\n, \r, \t, \0, \x)" => r"Расширенный (\n, \r, \t, \0, \x)",
+        "Software Updates" => "Обновления программы",
+        "Automatically check for updates on startup" => {
+            "Автоматически проверять обновления при запуске"
+        }
+        "Check for Updates Now" => "Проверить обновления сейчас",
+        "Reset skipped version" => "Сбросить пропущенную версию",
+        "Check for Updates" => "Проверка обновлений",
+        "Checking GitHub Releases for updates..." => {
+            "Проверка обновлений на GitHub Releases..."
+        }
+        "You are already on the latest version!" => "У вас установлена последняя версия!",
+        "New Version Available" => "Доступна новая версия",
+        "Release Notes:" => "Список изменений:",
+        "Download & Install Update" => "Скачать и установить",
+        "Downloading update package..." => "Загрузка пакета обновления...",
+        "Download complete and verified via SHA-256!" => {
+            "Загрузка завершена и проверена по SHA-256!"
+        }
+        "Download complete (no SHA-256 checksum published)" => {
+            "Загрузка завершена (контрольная сумма SHA-256 не опубликована)"
+        }
+        "Run Installer Now" => "Запустить установщик",
+        "Open Download Folder" => "Открыть папку загрузки",
+        "Open Release Page" => "Открыть страницу релиза",
+        "Skip This Version" => "Пропустить эту версию",
+        "Check Again" => "Проверить снова",
+        "Disable Auto-Check" => "Откл. автопроверку",
+        "View Update" => "Подробнее",
+        "Cancel Download" => "Отменить загрузку",
+        "Automatic update checks disabled (re-enable anytime in Preferences)" => {
+            "Автопроверка обновлений отключена (можно включить в параметрах)"
+        }
+        "Installer launched; follow the prompt to finish updating" => {
+            "Установщик запущен; следуйте инструкциям мастера"
+        }
+        "Skipped reminder for this version" => "Напоминание для этой версии пропущено",
+        "Update check failed" => "Ошибка проверки обновлений",
+        "Update download failed" => "Ошибка загрузки обновления",
+        "No matching installer package found for this OS; open the release page to download manually." => {
+            "Не найден подходящий пакет для этой ОС; откройте страницу релиза для ручной загрузки."
+        }
         _ => return None,
     };
     Some(translated)

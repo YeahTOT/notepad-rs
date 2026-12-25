@@ -42,6 +42,9 @@ pub struct AppConfig {
     pub auto_close_brackets: bool,
     pub enable_autocomplete: bool,
     pub watch_external_changes: bool,
+    pub auto_check_updates: bool,
+    pub skipped_update_version: Option<String>,
+    pub last_update_check_unix: u64,
     pub word_wrap: bool,
     pub show_spaces: bool,
     pub show_eol: bool,
@@ -81,6 +84,9 @@ impl Default for AppConfig {
             auto_close_brackets: true,
             enable_autocomplete: true,
             watch_external_changes: true,
+            auto_check_updates: true,
+            skipped_update_version: None,
+            last_update_check_unix: 0,
             word_wrap: false,
             show_spaces: false,
             show_eol: false,
@@ -223,6 +229,9 @@ mod tests {
         let mut cfg = AppConfig {
             theme: ThemeId::Monokai,
             tab_width: 2,
+            auto_check_updates: false,
+            skipped_update_version: Some("0.2.0".into()),
+            last_update_check_unix: 1_700_000_000,
             ..Default::default()
         };
         cfg.push_recent_file(PathBuf::from("/tmp/demo.rs"));
@@ -231,6 +240,9 @@ mod tests {
         let loaded = AppConfig::load_from(&cfg_path).unwrap();
         assert_eq!(loaded.theme, ThemeId::Monokai);
         assert_eq!(loaded.tab_width, 2);
+        assert!(!loaded.auto_check_updates);
+        assert_eq!(loaded.skipped_update_version.as_deref(), Some("0.2.0"));
+        assert_eq!(loaded.last_update_check_unix, 1_700_000_000);
         assert_eq!(loaded.recent_files.len(), 1);
 
         let snap = SessionSnapshot {

@@ -58,6 +58,10 @@ pub enum JobCompletion {
         algo: HashAlgorithm,
         result: Result<String, String>,
     },
+    UpdateDownload {
+        version: String,
+        result: Result<crate::updater::DownloadOutcome, String>,
+    },
 }
 
 struct ActiveJob {
@@ -337,5 +341,45 @@ impl BackgroundJobManager {
                 .map_err(|e| e.to_string());
             JobCompletion::FileHash { algo, result }
         });
+    }
+
+    /// Download a release update in the background with byte progress & cancellation handles.
+    pub fn spawn_update_download(
+        &mut self,
+        label: String,
+        version: String,
+        asset: crate::updater::ReleaseAsset,
+        sha256sums_url: Option<String>,
+    ) -> (Arc<AtomicU64>, Arc<AtomicU64>, Arc<AtomicBool>) {
+        let (tx, rx) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cur = Arc::new(AtomicU64::new(0));
+        let tot = Arc::new(AtomicU64::new(asset.size.max(1)));
+        let c_bg = Arc::clone(&cancel);
+        let cur_bg = Arc::clone(&cur);
+        let tot_bg = Arc::clone(&tot);
+        let _ = thread::Builder::new()
+            .name("ndd-update-dl".into())
+            .spawn(move || {
+                let result = crate::updater::download_update_with_progress(
+                    &asset,
+                    sha256sums_url.as_deref(),
+                    &c_bg,
+                    &cur_bg,
+                    &tot_bg,
+                );
+                let _ = tx.send(JobCompletion::UpdateDownload { version, result });
+            });
+        self.jobs.push(ActiveJob {
+            label,
+            current_u64: Arc::clone(&cur),
+            total_u64: Arc::clone(&tot),
+            current_usize: Arc::new(AtomicUsize::new(0)),
+            total_usize: Arc::new(AtomicUsize::new(0)),
+            use_u64: true,
+            cancel: Arc::clone(&cancel),
+            rx,
+        });
+        (cur, tot, cancel)
     }
 }

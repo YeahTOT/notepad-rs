@@ -86,6 +86,15 @@ pub struct NotepadApp {
     pub jobs: BackgroundJobManager,
     pub single_instance: Option<SingleInstanceServer>,
 
+    // Auto-updater background check state & top banner
+    pub update_check_rx: Option<(
+        bool,
+        std::sync::mpsc::Receiver<crate::updater::UpdateCheckOutcome>,
+    )>,
+    pub startup_update_check_done: bool,
+    pub startup_time: Instant,
+    pub update_banner_visible: bool,
+
     // Clipboard fallback + status toast
     pub clipboard_fallback: String,
     pub status_toast: String,
@@ -194,6 +203,10 @@ impl NotepadApp {
             search_results: Vec::new(),
             jobs: BackgroundJobManager::default(),
             single_instance,
+            update_check_rx: None,
+            startup_update_check_done: false,
+            startup_time: Instant::now(),
+            update_banner_visible: false,
             clipboard_fallback: String::new(),
             status_toast: String::new(),
             status_toast_until: None,
@@ -267,6 +280,84 @@ impl NotepadApp {
         }
     }
 
+    fn render_update_banner(&mut self, ctx: &Context, tr: I18n) {
+        if !self.update_banner_visible || self.dialogs.update.open {
+            return;
+        }
+        let Some(info) = self.dialogs.update.available.clone() else {
+            self.update_banner_visible = false;
+            return;
+        };
+        let p = self.theme.palette.clone();
+        let mut open_dialog = false;
+        let mut skip_ver = false;
+        let mut disable_auto = false;
+        let mut dismiss = false;
+
+        egui::TopBottomPanel::top("update_available_banner")
+            .frame(
+                egui::Frame::NONE
+                    .fill(to_color32(p.toolbar_bg))
+                    .stroke(Stroke::new(1.0, to_color32(p.accent)))
+                    .inner_margin(egui::Margin::symmetric(12, 5)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    let notice = if tr.is_zh() {
+                        format!("发现新版本 NotepadRS {}", info.tag_name)
+                    } else if tr.is_ru() {
+                        format!("Доступна новая версия NotepadRS {}", info.tag_name)
+                    } else {
+                        format!("New NotepadRS {} is available", info.tag_name)
+                    };
+                    ui.label(RichText::new(notice).strong().color(to_color32(p.accent)));
+                    if ui
+                        .small_button(tr.pick("查看更新", "View Update"))
+                        .clicked()
+                    {
+                        open_dialog = true;
+                    }
+                    if ui
+                        .small_button(tr.pick("跳过此版本", "Skip This Version"))
+                        .clicked()
+                    {
+                        skip_ver = true;
+                    }
+                    if ui
+                        .small_button(tr.pick("关闭自动检查", "Disable Auto-Check"))
+                        .clicked()
+                    {
+                        disable_auto = true;
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button("×").clicked() {
+                            dismiss = true;
+                        }
+                    });
+                });
+            });
+
+        if open_dialog {
+            self.update_banner_visible = false;
+            self.dialogs.update.open = true;
+        } else if skip_ver {
+            self.update_banner_visible = false;
+            self.config.skipped_update_version = Some(info.version);
+            self.persist_config();
+            self.notify(tr.pick("已跳过该版本更新提醒", "Skipped reminder for this version"));
+        } else if disable_auto {
+            self.update_banner_visible = false;
+            self.config.auto_check_updates = false;
+            self.persist_config();
+            self.notify(tr.pick(
+                "已关闭启动时自动检查更新（可在设置中重新开启）",
+                "Automatic update checks disabled (re-enable anytime in Preferences)",
+            ));
+        } else if dismiss {
+            self.update_banner_visible = false;
+        }
+    }
+
     fn poll_background_timers(&mut self, ctx: &Context) {
         let now = Instant::now();
 
@@ -276,6 +367,40 @@ impl NotepadApp {
             let completed = self.jobs.poll_completed();
             for comp in completed {
                 self.handle_job_completion(comp);
+            }
+        }
+
+        // 1b. Delayed silent startup auto-update check (respects config.auto_check_updates & 12h interval).
+        if !self.startup_update_check_done {
+            if self.clean_mode || !self.config.auto_check_updates {
+                self.startup_update_check_done = true;
+            } else if now.duration_since(self.startup_time) >= Duration::from_millis(1500) {
+                self.startup_update_check_done = true;
+                let now_unix = crate::updater::now_unix_secs();
+                if crate::updater::should_run_auto_check(
+                    self.config.auto_check_updates,
+                    self.config.last_update_check_unix,
+                    now_unix,
+                ) {
+                    self.action_check_for_updates(false);
+                }
+            } else {
+                ctx.request_repaint_after(Duration::from_millis(500));
+            }
+        }
+
+        // 1c. Poll active background update check receiver.
+        if let Some((manual, ref rx)) = self.update_check_rx {
+            ctx.request_repaint_after(Duration::from_millis(120));
+            match rx.try_recv() {
+                Ok(outcome) => {
+                    self.update_check_rx = None;
+                    self.handle_update_check_outcome(manual, outcome);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.update_check_rx = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
             }
         }
 
@@ -675,6 +800,7 @@ impl eframe::App for NotepadApp {
             self.render_toolbar(ctx);
         }
         self.render_tab_bar(ctx);
+        self.render_update_banner(ctx, tr);
 
         // 2. Bottom Status Bar (includes Background Job progress & Cancel button)
         self.render_status_bar(ctx);

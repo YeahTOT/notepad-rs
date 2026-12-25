@@ -1619,6 +1619,107 @@ impl NotepadApp {
                     self.notify(msg);
                 }
             },
+            JobCompletion::UpdateDownload { version, result } => match result {
+                Ok(outcome) => {
+                    let verified = outcome.sha256_verified;
+                    self.dialogs.update.phase = crate::dialogs::UpdatePhase::Downloaded(outcome);
+                    self.dialogs.update.open = true;
+                    let msg = if verified {
+                        if tr.is_zh() {
+                            format!("NotepadRS v{version} 更新包已下载并通过 SHA-256 校验")
+                        } else if tr.is_ru() {
+                            format!(
+                                "Обновление NotepadRS v{version} загружено и проверено по SHA-256"
+                            )
+                        } else {
+                            format!("NotepadRS v{version} downloaded and verified via SHA-256")
+                        }
+                    } else if tr.is_zh() {
+                        format!("NotepadRS v{version} 更新包下载完成")
+                    } else if tr.is_ru() {
+                        format!("Обновление NotepadRS v{version} загружено")
+                    } else {
+                        format!("NotepadRS v{version} download complete")
+                    };
+                    self.notify(msg);
+                }
+                Err(e) => {
+                    if e == "Cancelled" {
+                        self.dialogs.update.phase = if self.dialogs.update.available.is_some() {
+                            crate::dialogs::UpdatePhase::Available
+                        } else {
+                            crate::dialogs::UpdatePhase::Idle
+                        };
+                    } else {
+                        self.dialogs.update.phase = crate::dialogs::UpdatePhase::Error(e.clone());
+                        let prefix = tr.pick("下载更新失败", "Update download failed");
+                        self.notify(format!("{prefix}: {e}"));
+                    }
+                }
+            },
+        }
+    }
+
+    /// Trigger a non-blocking GitHub Releases update check (`manual = true` opens dialog immediately).
+    pub fn action_check_for_updates(&mut self, manual: bool) {
+        if manual {
+            self.dialogs.update.open = true;
+            self.update_banner_visible = false;
+        }
+        if self.update_check_rx.is_some()
+            || matches!(
+                self.dialogs.update.phase,
+                crate::dialogs::UpdatePhase::Downloading { .. }
+            )
+        {
+            return;
+        }
+        if manual {
+            self.dialogs.update.phase = crate::dialogs::UpdatePhase::Checking;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = std::thread::Builder::new()
+            .name("ndd-update-check".into())
+            .spawn(move || {
+                let outcome = crate::updater::check_for_updates_blocking();
+                let _ = tx.send(outcome);
+            });
+        self.update_check_rx = Some((manual, rx));
+    }
+
+    pub fn handle_update_check_outcome(
+        &mut self,
+        manual: bool,
+        outcome: crate::updater::UpdateCheckOutcome,
+    ) {
+        self.config.last_update_check_unix = crate::updater::now_unix_secs();
+        self.persist_config();
+
+        match outcome {
+            crate::updater::UpdateCheckOutcome::UpToDate { latest_tag } => {
+                self.dialogs.update.available = None;
+                self.update_banner_visible = false;
+                if manual || self.dialogs.update.open {
+                    self.dialogs.update.phase = crate::dialogs::UpdatePhase::UpToDate(latest_tag);
+                }
+            }
+            crate::updater::UpdateCheckOutcome::Available(info) => {
+                let is_skipped = self
+                    .config
+                    .skipped_update_version
+                    .as_deref()
+                    .is_some_and(|s| s == info.version);
+                self.dialogs.update.available = Some(*info);
+                self.dialogs.update.phase = crate::dialogs::UpdatePhase::Available;
+                if !manual && !is_skipped && self.config.auto_check_updates {
+                    self.update_banner_visible = true;
+                }
+            }
+            crate::updater::UpdateCheckOutcome::Error(err) => {
+                if manual || self.dialogs.update.open {
+                    self.dialogs.update.phase = crate::dialogs::UpdatePhase::Error(err);
+                }
+            }
         }
     }
 
@@ -2335,7 +2436,69 @@ impl NotepadApp {
                 self.persist_config();
             }
             DialogCommand::ConfigChanged => {
+                if !self.config.auto_check_updates {
+                    self.update_banner_visible = false;
+                }
                 self.persist_config();
+            }
+            DialogCommand::CheckForUpdatesNow => {
+                self.action_check_for_updates(true);
+            }
+            DialogCommand::DownloadAvailableUpdate => {
+                if let Some(info) = self.dialogs.update.available.clone() {
+                    if let Some(asset) = info.asset {
+                        let label = if tr.is_zh() {
+                            format!("正在下载 NotepadRS {}...", info.tag_name)
+                        } else if tr.is_ru() {
+                            format!("Загрузка NotepadRS {}...", info.tag_name)
+                        } else {
+                            format!("Downloading NotepadRS {}...", info.tag_name)
+                        };
+                        let (current, total, cancel) = self.jobs.spawn_update_download(
+                            label,
+                            info.version,
+                            asset,
+                            info.sha256sums_url,
+                        );
+                        self.dialogs.update.phase = crate::dialogs::UpdatePhase::Downloading {
+                            current,
+                            total,
+                            cancel,
+                        };
+                    }
+                }
+            }
+            DialogCommand::LaunchDownloadedUpdate(path) => {
+                match crate::updater::launch_downloaded_update(&path) {
+                    Ok(should_exit) => {
+                        self.notify(tr.pick(
+                            "已启动安装程序，请按向导完成更新",
+                            "Installer launched; follow the prompt to finish updating",
+                        ));
+                        if should_exit {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                    }
+                    Err(e) => {
+                        self.notify(e);
+                    }
+                }
+            }
+            DialogCommand::OpenDownloadFolder(path) => {
+                if let Err(e) = crate::updater::open_download_folder(&path) {
+                    self.notify(e);
+                }
+            }
+            DialogCommand::OpenExternalUrl(url) => {
+                if let Err(e) = crate::app::open_in_os(&url) {
+                    self.notify(e.to_string());
+                }
+            }
+            DialogCommand::SkipUpdateVersion(ver) => {
+                self.update_banner_visible = false;
+                self.config.skipped_update_version = Some(ver);
+                self.persist_config();
+                self.notify(tr.pick("已跳过该版本更新提醒", "Skipped reminder for this version"));
             }
         }
     }

@@ -11,6 +11,7 @@ mod icons;
 mod jobs;
 mod panels;
 mod tabs;
+mod updater;
 mod views;
 
 use clap::Parser;

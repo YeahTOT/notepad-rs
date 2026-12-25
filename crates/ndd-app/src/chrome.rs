@@ -1258,6 +1258,11 @@ impl NotepadApp {
 
                     // ---- 12. HELP ----
                     ui.menu_button(tr.tr("menu.help"), |ui| {
+                        if ui.button(tr.tr("help.check_updates")).clicked() {
+                            self.action_check_for_updates(true);
+                            ui.close_menu();
+                        }
+                        ui.separator();
                         if ui.button(tr.tr("help.about")).clicked() {
                             self.dialogs.about_open = true;
                             ui.close_menu();
