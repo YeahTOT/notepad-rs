@@ -5,7 +5,7 @@
 use crate::dialogs::{render_all_dialogs, AllDialogs};
 use crate::editor_widget::{render_code_editor, EditorContextEvent, EditorRenderConfig};
 use crate::fonts::{apply_theme_visuals, configure_fonts, to_color32};
-use crate::jobs::BackgroundJobManager;
+use crate::jobs::{BackgroundJobManager, FileMonitor};
 use crate::panels::{
     render_file_list_panel, render_folder_tree_panel, render_markdown_preview,
     render_search_results_panel, PanelAction, SearchResultGroup,
@@ -56,6 +56,7 @@ pub struct NotepadApp {
     pub tabs: Vec<TabContent>,
     pub active_tab: usize,
     pub next_untitled_id: usize,
+    last_window_title: String,
 
     // Split View & Tab drag reorder
     pub split_mode: SplitMode,
@@ -106,7 +107,7 @@ pub struct NotepadApp {
     pub last_auto_save: Instant,
     pub last_tail_poll: Instant,
     pub last_external_poll: Instant,
-    pub last_ipc_poll: Instant,
+    file_monitor: Option<FileMonitor>,
     pub clean_mode: bool,
 }
 
@@ -114,6 +115,32 @@ impl NotepadApp {
     pub fn new(cc: &eframe::CreationContext<'_>, cli: CliArgs) -> Self {
         configure_fonts(&cc.egui_ctx);
 
+        let mut plugin_dirs = vec![AppConfig::user_plugins_dir()];
+        let local_examples = PathBuf::from("plugins/examples");
+        if local_examples.is_dir() {
+            plugin_dirs.push(local_examples);
+        }
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                for candidate in [
+                    dir.join("plugins/examples"),
+                    dir.join("../Resources/plugins/examples"),
+                    dir.join("../share/notepad-rs/plugins/examples"),
+                ] {
+                    if candidate.is_dir() {
+                        plugin_dirs.push(candidate);
+                    }
+                }
+            }
+        }
+        let system_examples = PathBuf::from("/usr/share/notepad-rs/plugins/examples");
+        if system_examples.is_dir() {
+            plugin_dirs.push(system_examples);
+        }
+        Self::with_plugins(&cc.egui_ctx, cli, PluginManager::new(plugin_dirs))
+    }
+
+    fn with_plugins(ctx: &Context, cli: CliArgs, plugins: PluginManager) -> Self {
         let mut config = if cli.clean {
             AppConfig::default()
         } else {
@@ -140,43 +167,20 @@ impl NotepadApp {
         }
 
         let theme = Theme::builtin(config.theme);
-        apply_theme_visuals(&cc.egui_ctx, &theme);
+        apply_theme_visuals(ctx, &theme);
         // Let NotepadRS own Ctrl+= / Ctrl+- / Ctrl+0 editor font zooming instead of egui's global UI scaling.
-        cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        ctx.options_mut(|o| o.zoom_with_keyboard = false);
 
         let mut catalog = LanguageCatalog::new();
         catalog.custom_ext_overrides = config.custom_ext_overrides.clone();
         catalog.user_languages = config.user_languages.clone();
 
-        let mut plugin_dirs = vec![AppConfig::user_plugins_dir()];
-        let local_examples = PathBuf::from("plugins/examples");
-        if local_examples.is_dir() {
-            plugin_dirs.push(local_examples);
-        }
-        if let Ok(exe) = std::env::current_exe() {
-            if let Some(dir) = exe.parent() {
-                for candidate in [
-                    dir.join("plugins/examples"),
-                    dir.join("../Resources/plugins/examples"),
-                    dir.join("../share/notepad-rs/plugins/examples"),
-                ] {
-                    if candidate.is_dir() {
-                        plugin_dirs.push(candidate);
-                    }
-                }
-            }
-        }
-        let system_examples = PathBuf::from("/usr/share/notepad-rs/plugins/examples");
-        if system_examples.is_dir() {
-            plugin_dirs.push(system_examples);
-        }
-        let plugins = PluginManager::new(plugin_dirs);
         let macro_rec = MacroRecorder::new(config.saved_macros.clone());
 
         let single_instance = if cli.clean || cli.new_window {
             None
         } else {
-            SingleInstanceServer::start()
+            Self::listen_for_files(ctx, ndd_config::single_instance::default_endpoint_path())
         };
 
         let mut app = Self {
@@ -189,6 +193,7 @@ impl NotepadApp {
             tabs: Vec::new(),
             active_tab: 0,
             next_untitled_id: 1,
+            last_window_title: String::new(),
             split_mode: SplitMode::None,
             secondary_tab: None,
             active_pane_is_secondary: false,
@@ -219,7 +224,7 @@ impl NotepadApp {
             last_auto_save: Instant::now(),
             last_tail_poll: Instant::now(),
             last_external_poll: Instant::now(),
-            last_ipc_poll: Instant::now(),
+            file_monitor: None,
             clean_mode: cli.clean,
         };
 
@@ -364,6 +369,11 @@ impl NotepadApp {
         }
     }
 
+    fn listen_for_files(ctx: &Context, endpoint: PathBuf) -> Option<SingleInstanceServer> {
+        let ctx = ctx.clone();
+        SingleInstanceServer::start_at_with_wakeup(endpoint, move || ctx.request_repaint())
+    }
+
     fn poll_background_timers(&mut self, ctx: &Context) {
         let now = Instant::now();
 
@@ -410,16 +420,9 @@ impl NotepadApp {
             }
         }
 
-        // 2. Poll Single-Instance IPC server for files sent by secondary launches.
-        if self.single_instance.is_some()
-            && now.duration_since(self.last_ipc_poll) >= Duration::from_millis(400)
-        {
-            self.last_ipc_poll = now;
-            let messages = self
-                .single_instance
-                .as_ref()
-                .map(SingleInstanceServer::poll_messages)
-                .unwrap_or_default();
+        // 2. IPC wakes the window on delivery, so drain even just after the last frame.
+        if let Some(server) = &self.single_instance {
+            let messages = server.poll_messages();
             if !messages.is_empty() {
                 for msg in messages {
                     for p in msg.files {
@@ -430,53 +433,87 @@ impl NotepadApp {
             }
         }
 
-        // 3. Tail -f live file polling every 600 ms when any tab has tail_mode enabled.
+        // 3. Only wake the UI for timers that actually have work. Skip missed
+        // intervals after sleep instead of replaying them on the first input.
+        // egui subtracts the predicted frame duration from delayed repaints.
+        // Avoid a busy loop near a deadline and cap only the scheduled wait
+        // (a manually edited auto-save interval may exceed Instant's range).
+        let wake_after = |delay: Duration| {
+            ctx.request_repaint_after(
+                delay.clamp(Duration::from_millis(32), Duration::from_secs(600)),
+            );
+        };
+        let tick = |last: &mut Instant, interval: Duration| {
+            let elapsed = now.duration_since(*last);
+            let due = elapsed >= interval;
+            if due {
+                *last = now;
+            }
+            let remaining = if due { interval } else { interval - elapsed };
+            wake_after(remaining);
+            due
+        };
         let any_tail = self
             .tabs
             .iter()
-            .any(|t| t.as_text().map(|tx| tx.doc.tail_mode).unwrap_or(false));
-        if any_tail {
-            ctx.request_repaint_after(Duration::from_millis(600));
-            if now.duration_since(self.last_tail_poll) >= Duration::from_millis(600) {
-                self.last_tail_poll = now;
-                for tab in &mut self.tabs {
-                    if let TabContent::Text(tx) = tab {
-                        if tx.doc.tail_mode {
-                            if let Ok(true) = tx.doc.append_tail_from_disk() {
-                                tx.scroll_to_line = Some(tx.doc.line_count().saturating_sub(1));
-                            }
-                        }
+            .any(|t| t.as_text().is_some_and(|tx| tx.doc.tail_mode));
+        if any_tail && tick(&mut self.last_tail_poll, Duration::from_millis(600)) {
+            for tab in &mut self.tabs {
+                if let TabContent::Text(tx) = tab {
+                    if tx.doc.tail_mode && matches!(tx.doc.append_tail_from_disk(), Ok(true)) {
+                        tx.scroll_to_line = Some(tx.doc.line_count().saturating_sub(1));
                     }
                 }
             }
         }
 
-        // 4. Periodic external file change detection (every 1.5s for open file-backed tabs).
-        if self.config.watch_external_changes
-            && now.duration_since(self.last_external_poll) >= Duration::from_millis(1500)
-        {
-            self.last_external_poll = now;
-            for tab in &mut self.tabs {
-                if let TabContent::Text(tx) = tab {
-                    if !tx.doc.tail_mode
-                        && tx.doc.path.is_some()
+        // 4. Never wait on filesystem metadata in the input/paint thread.
+        if let Some(monitor) = &self.file_monitor {
+            for (check, change) in monitor.changes.try_iter() {
+                for tx in self.tabs.iter_mut().filter_map(TabContent::as_text_mut) {
+                    if self.config.watch_external_changes
+                        && !tx.doc.tail_mode
                         && tx.external_change == ExternalFileChange::None
+                        && check.still_applies(&tx.doc)
                     {
-                        let state = tx.doc.check_external_change();
-                        if state != ExternalFileChange::None {
-                            tx.external_change = state;
-                        }
+                        tx.external_change = change;
                     }
                 }
+            }
+        }
+        let mut watched = self
+            .tabs
+            .iter()
+            .filter_map(TabContent::as_text)
+            .filter(|tx| {
+                !tx.doc.tail_mode
+                    && tx.doc.path.is_some()
+                    && tx.external_change == ExternalFileChange::None
+            })
+            .peekable();
+        if self.config.watch_external_changes
+            && watched.peek().is_some()
+            && tick(&mut self.last_external_poll, Duration::from_millis(1500))
+        {
+            if self.file_monitor.is_none() {
+                self.file_monitor = FileMonitor::start(ctx.clone());
+            }
+            if let Some(monitor) = &self.file_monitor {
+                monitor.submit(
+                    watched
+                        .filter_map(|tx| tx.doc.file_change_check())
+                        .collect(),
+                );
             }
         }
 
         // 5. Periodic auto-save for modified file-backed documents.
         if self.config.auto_save_enabled
-            && now.duration_since(self.last_auto_save)
-                >= Duration::from_secs(self.config.auto_save_interval_secs.max(10))
+            && tick(
+                &mut self.last_auto_save,
+                Duration::from_secs(self.config.auto_save_interval_secs.max(10)),
+            )
         {
-            self.last_auto_save = now;
             self.save_all_file_backed();
         }
 
@@ -484,6 +521,8 @@ impl NotepadApp {
             if now >= until {
                 self.status_toast.clear();
                 self.status_toast_until = None;
+            } else {
+                wake_after(until - now);
             }
         }
     }
@@ -563,7 +602,7 @@ impl NotepadApp {
         }
     }
 
-    fn update_window_title(&self, ctx: &Context) {
+    fn update_window_title(&mut self, ctx: &Context) {
         let tr = self.i18n();
         let idx = self.focused_tab_index();
         let title = if let Some(tab) = self.tabs.get(idx) {
@@ -576,7 +615,11 @@ impl NotepadApp {
         } else {
             "NotepadRS".into()
         };
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+        // Every viewport command requests another frame, even for an unchanged title.
+        if title != self.last_window_title {
+            self.last_window_title.clone_from(&title);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+        }
     }
 
     /// Render a single pane (used both for full-screen CentralPanel and each half of Split View).
@@ -792,7 +835,6 @@ impl eframe::App for NotepadApp {
         self.poll_background_timers(ctx);
         self.handle_dropped_files(ctx);
         self.handle_global_shortcuts(ctx);
-        self.update_window_title(ctx);
 
         let tr = self.i18n();
 
@@ -1157,6 +1199,7 @@ impl eframe::App for NotepadApp {
         }
 
         self.render_unsaved_confirm_modal(ctx);
+        self.update_window_title(ctx);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
@@ -1454,6 +1497,9 @@ fn extract_ctrl_wheel_zoom_steps(ctx: &Context, smooth_accum: &mut f32) -> i32 {
     }
     steps
 }
+
+#[cfg(test)]
+mod idle_tests;
 
 #[cfg(test)]
 mod tests {

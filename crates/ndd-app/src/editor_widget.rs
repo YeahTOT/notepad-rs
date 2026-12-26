@@ -135,13 +135,15 @@ pub fn render_code_editor(
             }
         }
     }
-    let visible_lines: Vec<usize> = if hidden_lines.is_empty() {
-        (0..total_lines).collect()
-    } else {
+    // Without folds, visual and logical line numbers are identical. Building
+    // a full line map on each repaint costs megabytes even for a caret blink.
+    let visible_lines = (!hidden_lines.is_empty()).then(|| {
         (0..total_lines)
             .filter(|l| !hidden_lines.contains(l))
-            .collect()
-    };
+            .collect::<Vec<_>>()
+    });
+    let visible_count = visible_lines.as_ref().map_or(total_lines, Vec::len);
+    let doc_line_at = |row: usize| visible_lines.as_ref().map_or(row, |lines| lines[row]);
 
     let font_id = FontId::monospace(cfg.font_size);
     let line_height = (cfg.font_size * 1.45).round().max(16.0);
@@ -175,7 +177,7 @@ pub fn render_code_editor(
 
     frame.show(ui, |ui| {
         let available = ui.available_size();
-        let effective_wrap = cfg.word_wrap && visible_lines.len() <= MAX_WRAP_LINES;
+        let effective_wrap = cfg.word_wrap && visible_count <= MAX_WRAP_LINES;
         let wrap_cols = if effective_wrap {
             ((available.x - gutter_w - 28.0) / char_width)
                 .floor()
@@ -186,8 +188,9 @@ pub fn render_code_editor(
 
         // Build wrapped visual row mapping when word wrap is active.
         let wrapped_rows: Vec<VisualRow> = if effective_wrap {
-            let mut rows = Vec::with_capacity(visible_lines.len() + 32);
-            for &doc_line in &visible_lines {
+            let mut rows = Vec::with_capacity(visible_count + 32);
+            for row in 0..visible_count {
+                let doc_line = doc_line_at(row);
                 let text = tab.doc.line_text(doc_line);
                 let chunks = wrap_line_chunks(&text, wrap_cols, cfg.tab_width);
                 for (ci, (cs, ce)) in chunks.into_iter().enumerate() {
@@ -207,7 +210,7 @@ pub fn render_code_editor(
         let total_vis_rows = if effective_wrap {
             wrapped_rows.len().max(1)
         } else {
-            visible_lines.len().max(1)
+            visible_count.max(1)
         };
 
         let mut scroll_area = ScrollArea::both()
@@ -222,9 +225,11 @@ pub fn render_code_editor(
                     .unwrap_or(0)
             } else {
                 visible_lines
-                    .iter()
-                    .position(|&l| l >= target_line)
-                    .unwrap_or(0)
+                    .as_ref()
+                    .map_or(target_line, |lines| {
+                        lines.partition_point(|&line| line < target_line)
+                    })
+                    .min(visible_count.saturating_sub(1))
             };
             let target_y = (vis_row as f32 * line_height - available.y * 0.3).max(0.0);
             scroll_area = scroll_area.vertical_scroll_offset(target_y);
@@ -248,10 +253,7 @@ pub fn render_code_editor(
                             is_first_chunk: true,
                         })
                 } else {
-                    let doc_line = visible_lines
-                        .get(vis_idx.min(visible_lines.len().saturating_sub(1)))
-                        .copied()
-                        .unwrap_or(0);
+                    let doc_line = doc_line_at(vis_idx.min(visible_count.saturating_sub(1)));
                     let len = if doc_line < doc.line_count() {
                         doc.line_len_chars(doc_line)
                     } else {
@@ -919,7 +921,7 @@ pub fn render_code_editor(
                         text_origin_x + col_to_x_from_offsets(char_x, local_col, char_width);
 
                     if sel_idx == 0 {
-                        if has_focus {
+                        if has_focus && ui.input(|i| i.focused) {
                             ui.ctx().request_repaint_after(Duration::from_millis(500));
                         }
                         let mut c_rect =

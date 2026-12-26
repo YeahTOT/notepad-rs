@@ -226,6 +226,31 @@ pub fn render_big_file_view(
             });
     }
 
+    let loading = state.poll_page(ui.ctx());
+    if loading || state.page_error.is_some() {
+        ui.horizontal_wrapped(|ui| {
+            if let Some(err) = &state.page_error {
+                ui.colored_label(ui.visuals().error_fg_color, err);
+                if ui.button(tr.loc("重试", "Retry", "Повторить")).clicked() {
+                    state.refresh_page();
+                    ui.ctx().request_repaint();
+                }
+            } else {
+                ui.label(tr.loc("正在读取…", "Loading…", "Загрузка…"));
+            }
+            if !state.cached_lines.is_empty() {
+                let block = state.cached_block + 1;
+                ui.label(if tr.is_zh() {
+                    format!("仍显示缓存的第 {block} 块")
+                } else if tr.is_ru() {
+                    format!("Показан блок {block} из кеша")
+                } else {
+                    format!("Showing cached block {block}")
+                });
+            }
+        });
+    }
+
     // Main virtualized block line view
     egui::Frame::NONE.fill(to_color32(p.bg)).show(ui, |ui| {
         let row_h = (font_size * 1.42).max(16.0);

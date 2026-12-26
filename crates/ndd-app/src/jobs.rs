@@ -12,7 +12,7 @@ use ndd_bigfile::{
     process_file_streaming_with_progress, stream_convert_and_replace_with_progress, BigFileMatch,
     BigFileReader, OpenMode, ProcessSummary, UniversalTextOp,
 };
-use ndd_core::{LineEnding, TextEncoding};
+use ndd_core::{document::FileChangeCheck, ExternalFileChange, LineEnding, TextEncoding};
 use ndd_diff::{compare_directories_with_progress, DirCompareOptions, DirDiffSummary};
 use ndd_search::{
     find_in_directory_with_progress, replace_in_directory_with_progress, DirReplaceSummary,
@@ -24,6 +24,42 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 use std::thread;
+
+/// A sleeping or disconnected drive may block metadata calls indefinitely.
+/// Keep one worker and at most one queued batch, even across long stalls.
+pub struct FileMonitor {
+    requests: mpsc::SyncSender<Vec<FileChangeCheck>>,
+    pub changes: Receiver<(FileChangeCheck, ExternalFileChange)>,
+}
+
+impl FileMonitor {
+    pub fn start(ctx: egui::Context) -> Option<Self> {
+        let (requests, batches) = mpsc::sync_channel::<Vec<FileChangeCheck>>(1);
+        let (tx, changes) = mpsc::channel();
+        thread::Builder::new()
+            .name("ndd-file-monitor".into())
+            .spawn(move || {
+                for batch in batches {
+                    for check in batch {
+                        let change = check.check();
+                        if change != ExternalFileChange::None {
+                            if tx.send((check, change)).is_err() {
+                                return;
+                            }
+                            ctx.request_repaint();
+                        }
+                    }
+                }
+            })
+            .ok()?;
+        Some(Self { requests, changes })
+    }
+
+    pub fn submit(&self, batch: Vec<FileChangeCheck>) {
+        // A busy worker will catch up on the next periodic check.
+        let _ = self.requests.try_send(batch);
+    }
+}
 
 pub enum JobCompletion {
     DirSearch {
