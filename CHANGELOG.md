@@ -2,6 +2,17 @@
 
 All notable changes to **NotepadRS** (`notepad-rs`) are documented in this file.
 
+## [0.1.4] - 2026-12-26
+
+### Fixed
+- **Large file responsiveness after idle periods (#6, #7)**. External file checks and page reads now run in the background so slow storage does not block scrolling or clicks. The viewer keeps the previous page visible on read errors and offers a retry button. Rapid navigation displays the latest requested page.
+
+### Performance
+- Idle windows stop sending unchanged titles, and the caret stops blinking while the window is unfocused. The editor also skips rebuilding the full line map when no lines are folded.
+
+### Maintenance
+- Added eight regression tests for idle windows, scrolling and clicking after a simulated 12-hour focus gap, delayed file checks, page retries, and wakeups for scheduled work and files opened from another instance.
+
 ## [0.1.3] - 2026-12-25
 
 ### Fixed

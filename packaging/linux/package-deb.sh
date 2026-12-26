@@ -5,7 +5,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-VERSION="${1:-0.1.3}"
+VERSION="${1:-0.1.4}"
 VERSION_CLEAN="${VERSION#v}"
 BIN_PATH="${2:-${ROOT_DIR}/target/release/notepad-rs}"
 OUT_DIR="${3:-${ROOT_DIR}/dist}"
