@@ -12,6 +12,7 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::Arc;
 use thiserror::Error;
 
 /// Default 1 MB block size (matching Notepad--'s `BigTextEditFileMgr::BLOCK_SIZE = 1`).
@@ -127,13 +128,15 @@ pub struct BigFileMatch {
 }
 
 /// Big-file reader supporting Indexed (mmap), Super-Big Streaming, and Huge-Line Chunked modes.
+/// Clones have independent cursors but share the immutable mapping and index.
+#[derive(Clone)]
 pub struct BigFileReader {
     pub path: PathBuf,
     pub mode: OpenMode,
     pub encoding: TextEncoding,
     pub file_size: u64,
-    mmap: Option<Mmap>,
-    blocks: Vec<BlockIndex>,
+    mmap: Option<Arc<Mmap>>,
+    blocks: Arc<[BlockIndex]>,
     total_lines: usize,
     current_block: usize,
     stream_offset: u64,
@@ -232,8 +235,8 @@ impl BigFileReader {
             mode: OpenMode::BigTextIndexed,
             encoding: enc,
             file_size,
-            mmap,
-            blocks,
+            mmap: mmap.map(Arc::new),
+            blocks: blocks.into(),
             total_lines,
             current_block: 0,
             stream_offset: 0,
@@ -261,7 +264,7 @@ impl BigFileReader {
             encoding: enc,
             file_size,
             mmap: None,
-            blocks: Vec::new(),
+            blocks: Arc::default(),
             total_lines: 0,
             current_block: 0,
             stream_offset: 0,

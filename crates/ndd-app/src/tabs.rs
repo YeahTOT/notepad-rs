@@ -149,12 +149,16 @@ impl TextTabState {
     }
 }
 
+type PageResult = Result<Vec<(usize, String)>, String>;
+
 pub struct BigFileTabState {
     pub title: String,
     pub reader: BigFileReader,
     pub cached_block: usize,
-    pub cached_offset: u64,
     pub cached_lines: Vec<(usize, String)>,
+    page_requested: bool,
+    page_rx: Option<std::sync::mpsc::Receiver<PageResult>>,
+    pub page_error: Option<String>,
     pub goto_input: String,
     pub search_query: String,
     pub search_regex: bool,
@@ -170,15 +174,14 @@ impl BigFileTabState {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| reader.path.to_string_lossy().into_owned());
-        let cached_lines = reader.read_current_lines().unwrap_or_default();
-        let cached_block = reader.current_block();
-        let cached_offset = reader.stream_offset();
         Self {
             title,
             reader,
-            cached_block,
-            cached_offset,
-            cached_lines,
+            cached_block: 0,
+            cached_lines: Vec::new(),
+            page_requested: true,
+            page_rx: None,
+            page_error: None,
             goto_input: String::new(),
             search_query: String::new(),
             search_regex: false,
@@ -189,9 +192,50 @@ impl BigFileTabState {
     }
 
     pub fn refresh_page(&mut self) {
-        self.cached_lines = self.reader.read_current_lines().unwrap_or_default();
-        self.cached_block = self.reader.current_block();
-        self.cached_offset = self.reader.stream_offset();
+        self.page_requested = true;
+        self.page_error = None;
+    }
+
+    /// Keep the last good page scrollable while a cold mapping or a slow drive
+    /// is being read. Coalesce navigation during a read to the latest cursor.
+    pub fn poll_page(&mut self, ctx: &egui::Context) -> bool {
+        use std::sync::mpsc::{self, TryRecvError};
+
+        if let Some(rx) = &self.page_rx {
+            let result = match rx.try_recv() {
+                Ok(result) => result,
+                Err(TryRecvError::Empty) => return true,
+                Err(TryRecvError::Disconnected) => Err("Page reader stopped".to_owned()),
+            };
+            self.page_rx = None;
+            if !self.page_requested {
+                match result {
+                    Ok(lines) => {
+                        self.cached_block = self.reader.current_block();
+                        self.cached_lines = lines;
+                    }
+                    Err(err) => self.page_error = Some(err),
+                }
+            }
+        }
+        if self.page_requested {
+            self.page_requested = false;
+            let (tx, rx) = mpsc::channel();
+            let reader = self.reader.clone();
+            let ctx = ctx.clone();
+            match std::thread::Builder::new()
+                .name("ndd-page".into())
+                .spawn(move || {
+                    let result = reader.read_current_lines().map_err(|e| e.to_string());
+                    if tx.send(result).is_ok() {
+                        ctx.request_repaint();
+                    }
+                }) {
+                Ok(_) => self.page_rx = Some(rx),
+                Err(err) => self.page_error = Some(err.to_string()),
+            }
+        }
+        self.page_rx.is_some()
     }
 }
 

@@ -95,6 +95,14 @@ impl SingleInstanceServer {
 
     /// Start listening at an explicit `endpoint` path (useful for isolated tests).
     pub fn start_at(endpoint: PathBuf) -> Option<Self> {
+        Self::start_at_with_wakeup(endpoint, || {})
+    }
+
+    /// Wake an idle event loop after a message is ready for non-blocking retrieval.
+    pub fn start_at_with_wakeup(
+        endpoint: PathBuf,
+        wake: impl Fn() + Send + 'static,
+    ) -> Option<Self> {
         if let Some(parent) = endpoint.parent() {
             let _ = fs::create_dir_all(parent);
         }
@@ -103,74 +111,50 @@ impl SingleInstanceServer {
         let stop_bg = Arc::clone(&stop);
 
         #[cfg(unix)]
-        {
+        let listener = {
             use std::os::unix::net::UnixListener;
             // Remove stale socket file left over by a previous crashed process.
             if endpoint.exists() {
                 let _ = fs::remove_file(&endpoint);
             }
-            let listener = UnixListener::bind(&endpoint).ok()?;
-            let _ = listener.set_nonblocking(true);
-            thread::Builder::new()
-                .name("ndd-single-instance".into())
-                .spawn(move || {
-                    while !stop_bg.load(Ordering::Relaxed) {
-                        match listener.accept() {
-                            Ok((stream, _)) => {
-                                let mut reader = BufReader::new(stream);
-                                let mut line = String::new();
-                                if reader.read_line(&mut line).is_ok() {
-                                    if let Ok(paths) =
-                                        serde_json::from_str::<Vec<String>>(line.trim())
-                                    {
-                                        let files = paths.into_iter().map(PathBuf::from).collect();
-                                        let _ = tx.send(SingleInstanceMessage { files });
-                                    }
-                                }
-                            }
-                            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                                thread::sleep(Duration::from_millis(80));
-                            }
-                            Err(_) => break,
-                        }
-                    }
-                })
-                .ok()?;
-        }
+            UnixListener::bind(&endpoint).ok()?
+        };
 
         #[cfg(not(unix))]
-        {
+        let listener = {
             use std::net::TcpListener;
             let listener = TcpListener::bind(("127.0.0.1", 0)).ok()?;
             let port = listener.local_addr().ok()?.port();
             fs::write(&endpoint, port.to_string()).ok()?;
-            let _ = listener.set_nonblocking(true);
-            thread::Builder::new()
-                .name("ndd-single-instance".into())
-                .spawn(move || {
-                    while !stop_bg.load(Ordering::Relaxed) {
-                        match listener.accept() {
-                            Ok((stream, _)) => {
-                                let mut reader = BufReader::new(stream);
-                                let mut line = String::new();
-                                if reader.read_line(&mut line).is_ok() {
-                                    if let Ok(paths) =
-                                        serde_json::from_str::<Vec<String>>(line.trim())
-                                    {
-                                        let files = paths.into_iter().map(PathBuf::from).collect();
-                                        let _ = tx.send(SingleInstanceMessage { files });
-                                    }
+            listener
+        };
+
+        listener.set_nonblocking(true).ok()?;
+        thread::Builder::new()
+            .name("ndd-single-instance".into())
+            .spawn(move || {
+                while !stop_bg.load(Ordering::Relaxed) {
+                    match listener.accept() {
+                        Ok((stream, _)) => {
+                            let mut line = String::new();
+                            if BufReader::new(stream).read_line(&mut line).is_err() {
+                                continue;
+                            }
+                            if let Ok(files) = serde_json::from_str::<Vec<PathBuf>>(line.trim()) {
+                                if tx.send(SingleInstanceMessage { files }).is_err() {
+                                    break;
                                 }
+                                wake();
                             }
-                            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                                thread::sleep(Duration::from_millis(80));
-                            }
-                            Err(_) => break,
                         }
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                            thread::sleep(Duration::from_millis(80));
+                        }
+                        Err(_) => break,
                     }
-                })
-                .ok()?;
-        }
+                }
+            })
+            .ok()?;
 
         Some(Self { rx, stop, endpoint })
     }

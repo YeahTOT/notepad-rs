@@ -179,6 +179,42 @@ struct EditStep {
     group_id: u64,
 }
 
+/// Minimal disk state for checking a document on a worker without cloning its contents.
+#[derive(Debug, PartialEq, Eq)]
+pub struct FileChangeCheck {
+    path: PathBuf,
+    size: u64,
+    modified: Option<SystemTime>,
+}
+
+impl FileChangeCheck {
+    /// A delayed result is obsolete after Save As, a reload, or an acknowledged change.
+    pub fn still_applies(&self, doc: &Document) -> bool {
+        doc.path.as_ref() == Some(&self.path)
+            && doc.last_disk_size == self.size
+            && doc.last_disk_mtime == self.modified
+    }
+
+    pub fn check(&self) -> ExternalFileChange {
+        match fs::metadata(&self.path) {
+            Ok(meta) => {
+                let modified = meta
+                    .modified()
+                    .ok()
+                    .zip(self.modified)
+                    .is_some_and(|(a, b)| a != b);
+                if meta.len() != self.size || modified {
+                    ExternalFileChange::ModifiedOnDisk
+                } else {
+                    ExternalFileChange::None
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => ExternalFileChange::DeletedOnDisk,
+            Err(_) => ExternalFileChange::None,
+        }
+    }
+}
+
 /// Atomic rope-backed text document.
 #[derive(Debug, Clone)]
 pub struct Document {
@@ -320,27 +356,18 @@ impl Document {
         Ok(())
     }
 
+    pub fn file_change_check(&self) -> Option<FileChangeCheck> {
+        Some(FileChangeCheck {
+            path: self.path.clone()?,
+            size: self.last_disk_size,
+            modified: self.last_disk_mtime,
+        })
+    }
+
     /// Check whether the backing file on disk has been modified or deleted externally.
     pub fn check_external_change(&self) -> ExternalFileChange {
-        let Some(ref path) = self.path else {
-            return ExternalFileChange::None;
-        };
-        match fs::metadata(path) {
-            Ok(meta) => {
-                let sz_changed = meta.len() != self.last_disk_size;
-                let mtime_changed = match (meta.modified().ok(), self.last_disk_mtime) {
-                    (Some(a), Some(b)) => a != b,
-                    _ => false,
-                };
-                if sz_changed || mtime_changed {
-                    ExternalFileChange::ModifiedOnDisk
-                } else {
-                    ExternalFileChange::None
-                }
-            }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => ExternalFileChange::DeletedOnDisk,
-            Err(_) => ExternalFileChange::None,
-        }
+        self.file_change_check()
+            .map_or(ExternalFileChange::None, |check| check.check())
     }
 
     /// Record the current disk metadata as acknowledged so external-change prompts don't repeat.
